@@ -3,7 +3,7 @@ import { auth } from "@clerk/nextjs/server";
 import Anthropic from "@anthropic-ai/sdk";
 import { createAnthropic, claraBusyStatus, CLARA_BUSY_MESSAGE, HAIKU_MODEL } from "@/lib/anthropic";
 import { prisma } from "@/lib/db";
-import { loadIngredientGroups } from "@/lib/ingredient-catalog-db";
+import { ingredientGroupsFromCatalog } from "@/lib/ingredient-catalog-db";
 import { specifyCookingOil, oilAllowedBy } from "@/lib/clara/oil";
 import { staplesFor } from "@/lib/kitchen-basics";
 import {
@@ -269,7 +269,8 @@ export async function POST(req: Request) {
     // in five runs for a vegan + hypertension + kidney profile, unexplained).
     // Cook-my-day uses only what the diner has: a kept basic or an on-hand oil.
     const named = recipes.map((r) => specifyCookingOil(r, oilAllowedBy(matchers, { staples, basket: onHandNames })));
-    const groupsOf = await loadIngredientGroups(named.flatMap((r) => [...r.usesIngredients, ...r.missingIngredients]));
+    // The catalog's groups, read once and kept in memory for ten minutes (the Clara app's dish path does the same).
+    const groupsOf = await ingredientGroupsFromCatalog();
     const allowed = applyAllergenFilter(named, matchers, groupsOf);
     const why: Record<string, number> = { generated: recipes.length, allergen: recipes.length - allowed.length };
     const note = (k: string) => { why[k] = (why[k] ?? 0) + 1; };

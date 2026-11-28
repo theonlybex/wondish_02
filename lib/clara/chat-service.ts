@@ -232,6 +232,7 @@ export async function startClaraAppTurn(
   }
 ): Promise<ClaraAppTurnResult> {
   const { patient, account, options } = input;
+  const turnStartedAt = Date.now();
   const onError = deps.onError ?? ((err: unknown) => console.error("[clara-chat]", err));
 
   // The route checks this before spending too; this is the service's own floor.
@@ -466,6 +467,9 @@ export async function startClaraAppTurn(
   async function* events(): AsyncGenerator<ClaraEvent> {
     yield { type: "meta", conversationId };
     let text = "";
+    // What the person waits for: until the first words appear, and until the turn is over. Counted from the moment
+    // the turn started on the server (after sign-in and the spend guard, before the first model round opened).
+    let firstTextMs: number | null = null;
     // Whether the model itself produced any text. The loop yields
     // MID_STREAM_FALLBACK as its own chunk when a round's stream throws or a
     // later round fails to connect — also when nothing was emitted before it
@@ -481,6 +485,7 @@ export async function startClaraAppTurn(
         if (chunk === MID_STREAM_FALLBACK) fellBack = true;
         else if (chunk.trim().length > 0) modelText = true;
         text += chunk;
+        if (firstTextMs === null) firstTextMs = Date.now() - turnStartedAt;
         yield { type: "text", text: chunk };
       }
     } catch (err) {
@@ -522,6 +527,16 @@ export async function startClaraAppTurn(
         onError(err);
       }
     }
+    // No user content: timings and counts only.
+    claraMetric("chat_turn", {
+      ms: Date.now() - turnStartedAt,
+      first_text_ms: firstTextMs ?? -1,
+      tools: toolTrace.length,
+      parts: turnParts.length,
+      photo: !!photo,
+      boxes: !!finalChoices,
+      fell_back: fellBack,
+    });
     yield { type: "done", messageId };
   }
 

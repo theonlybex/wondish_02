@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { createAnthropic, HAIKU_MODEL } from "@/lib/anthropic";
 import { prisma } from "@/lib/db";
-import { loadIngredientGroups } from "@/lib/ingredient-catalog-db";
+import { ingredientGroupsFromCatalog } from "@/lib/ingredient-catalog-db";
 import { specifyCookingOil, oilAllowedBy } from "@/lib/clara/oil";
 import {
   validateFridgeRecipeSnapshot,
@@ -628,7 +628,8 @@ export async function generateAndPersistRecipes(args: TopUpArgs): Promise<string
   // In basket mode the oil must be one the diner has (a kept basic or a basket item).
   const kitchen = args.allowedIngredients ? { staples: args.staples ?? BASKET_STAPLES, basket: args.allowedIngredients } : undefined;
   const named = recipes.map((r) => specifyCookingOil(r, oilAllowedBy(args.matchers, kitchen)));
-  const groupsOf = await loadIngredientGroups(named.flatMap((r) => [...r.usesIngredients, ...r.missingIngredients]));
+  // The catalog's groups, read once and kept in memory for ten minutes (the Clara app's dish path does the same).
+  const groupsOf = await ingredientGroupsFromCatalog();
   const filtered = applyAllergenFilter(named, args.matchers, groupsOf);
   rejected.allergen = recipes.length - filtered.length;
   // Which ban terms did the rejecting, so a wipe-out is diagnosable from the

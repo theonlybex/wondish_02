@@ -8,6 +8,7 @@ import { guardAiSpend } from "@/lib/ai-budget";
 import { PATIENT_FOOD_MAP_INCLUDE, buildFoodMapText } from "@/lib/food-map";
 import { startClaraLoop } from "@/lib/clara/loop";
 import { createAnthropicClient } from "@/lib/clara/anthropic-client";
+import { withBusyRetry } from "@/lib/clara/busy-retry";
 import { parseClaraRequestOptions } from "@/lib/clara/request";
 import { resolveToday } from "@/lib/clara/dates";
 import { buildTodaysPlanText } from "@/lib/clara/today-plan";
@@ -165,7 +166,8 @@ async function handleChat(req: NextRequest) {
   let generator;
   try {
     generator = await startClaraLoop({
-      client: createAnthropicClient(anthropic),
+      // One more try on the provider's immediate "busy" answers, as the app's chat does (lib/clara/busy-retry.ts).
+      client: withBusyRetry(createAnthropicClient(anthropic)),
       system: systemPrompt,
       tools: buildToolDefs(activeSkills),
       messages: history,

@@ -1,7 +1,7 @@
 import { auth } from "@clerk/nextjs/server";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { loadIngredientGroups } from "@/lib/ingredient-catalog-db";
+import { ingredientGroupsFromCatalog } from "@/lib/ingredient-catalog-db";
 import { specifyCookingOil, oilAllowedBy } from "@/lib/clara/oil";
 import { rateLimit } from "@/lib/rate-limit";
 import { accountHasActivePremium, getOrCreateAccount } from "@/lib/auth";
@@ -143,7 +143,8 @@ export async function POST(req: NextRequest) {
 
   // Fridge dishes are shown, not stored, so they miss repairForStorage: name the oil here.
   const named = parsed.map((r) => specifyCookingOil(r, oilAllowedBy(matchers)));
-  const groupsOf = await loadIngredientGroups(named.flatMap((r) => [...r.usesIngredients, ...r.missingIngredients]));
+  // The catalog's groups, read once and kept in memory for ten minutes (the Clara app's dish path does the same).
+  const groupsOf = await ingredientGroupsFromCatalog();
   const recipes = applyAllergenFilter(named, matchers, groupsOf); // F-D7 hard drop
   return NextResponse.json(imageUsed === undefined ? { recipes } : { recipes, imageUsed });
 }
