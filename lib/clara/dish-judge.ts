@@ -5,6 +5,7 @@
 import type { MealType } from "../local-date";
 import type { FullLevelKey } from "@/lib/level-catalogue";
 import { ingredientTokens } from "@/lib/basket-match";
+import { PASTA_WORDS, PULSE_WORDS, WHOLE_GRAIN_WORDS, wordsRe } from "@/lib/food-words";
 import { builtOn, proteinKind, type DishIngredient, type HomeProtein } from "./dish-protein";
 import type { DishRules } from "./dish-rules";
 import { proteinRuleBreak } from "./protein-rule";
@@ -57,12 +58,15 @@ export function nameOverlap(a: string, b: string): number {
 // protein, the starch and the way of cooking. Live run, 2026-11-22: with five foods at home every
 // name shares "beef, spinach, jasmine rice", so shared words neither catch a lunch reworded at
 // dinner (0.56) nor spare a different dish (stuffed peppers, 0.62).
+// Pasta and grain start from the shared lists (lib/food-words.ts). The planner (CARB_BASES, lib/meal-plan.ts)
+// and the exchanges (FAMILIES, lib/clara/exchange.ts) draw the families differently, and each is kept as it
+// was: here couscous and oats are grains, lasagne is a pasta, and millet is not read.
 const STARCHES: readonly (readonly [string, RegExp])[] = [
   ["rice", /\brice\b/],
   ["potato", /\bpotato(es)?\b/],
-  ["pasta", /\b(pasta|spaghetti|penne|noodles?|macaroni|fusilli|orzo|lasagne?)\b/],
+  ["pasta", wordsRe("", PASTA_WORDS, "fusilli|lasagne?")],
   ["bread", /\b(bread|toast|tortillas?|wraps?|pitas?|buns?|bagels?|sandwich(es)?)\b/],
-  ["grain", /\b(quinoa|barley|oats?|oatmeal|couscous|bulgur|farro|polenta)\b/],
+  ["grain", wordsRe("", WHOLE_GRAIN_WORDS, "oats?|oatmeal|couscous|polenta")],
 ];
 const NOT_A_STARCH = /\b(vinegar|flour|crumbs?|starch|milk|syrup|paper|wine)\b/;
 /** The starch family a food or a dish name says: rice, potato, pasta, bread or grain; null for none. */
@@ -212,7 +216,10 @@ export function judgeDish(input: JudgeInput): DishVerdict {
 
 // ---- A dry bean with no time to cook it (live swap run, 2026-11-22: dry chickpeas, six minutes).
 
-const DRY_PULSE = /\b(lentils?|chickpeas?|garbanzos?|split peas|beans?)\b/i;
+// The shared pulses, plus split peas and beans. Which beans are not a pulse is NOT_A_DRY_PULSE below; pricing
+// (PULSE_ROW, lib/staple-density.ts) and the protein rule (NOT_BEANS, lib/clara/dish-protein.ts) each have
+// their own such list, and the three differ.
+const DRY_PULSE = wordsRe("i", PULSE_WORDS, "split peas|beans?");
 const NOT_A_DRY_PULSE =
   /\b(canned|tinned|jarred|drained|cooked|pre-?cooked|refried|baked beans|frozen|sprouts?|sprouted|edamame|flour|pasta|noodles?|sauce|paste|hummus|curd|coffee|vanilla|cocoa|cacao|jelly|(green|string|runner|french|snap|wax|long) beans?)\b/i;
 export const DRY_LENTIL_MINUTES = 15;
