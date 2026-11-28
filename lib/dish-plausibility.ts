@@ -17,6 +17,7 @@
 // minutes) so a Prisma row and a freshly generated recipe both satisfy it.
 import { ingredientTokens } from "@/lib/basket-match";
 import { SEASONINGS } from "@/lib/basket-coverage";
+import { FISH_WORDS, PASTA_WORDS, PULSE_WORDS, SAVOURY_MAIN_WORDS, WHOLE_GRAIN_WORDS, wordsRe } from "@/lib/food-words";
 import { displayDishName, formatAmount } from "@/lib/dish-name";
 import { macrosContradictAmounts, macrosDisagreeWithPricing, gramsOf } from "@/lib/staple-density";
 
@@ -550,6 +551,8 @@ export function withReadableProse<
  * Names whose sub-gram amount means "a pinch" rather than "a rounding error".
  * Spices, herbs and the oil a step spreads with a spray.
  */
+// Not shared with NEGLIGIBLE (lib/staple-density.ts), which it resembles: that one says "counts for no
+// calories" and holds stock, garlic and lemons; this one says "measured in pinches" and holds oil and nutmeg.
 const SUB_GRAM_IS_A_PINCH =
   /\b(salt|pepper|peppercorns?|spice|seasoning|powder|paprika|cumin|oregano|thyme|basil|rosemary|parsley|cilantro|cinnamon|nutmeg|turmeric|ginger|cayenne|chili|chilli|flakes?|herbs?|dill|mint|sage|tarragon|zest|oil)\b/i;
 
@@ -795,8 +798,10 @@ export function breakfastLooksLikeBreakfast(d: PlausibleDish): boolean {
 // Rolled Oats" served at 8am, and the rule let it through because only thighs
 // were listed. A chicken breast on porridge is the same dish shape with a
 // leaner cut.
+// The same savoury mains as SAVOURY_PROTEIN further down (one list, lib/food-words.ts), plus mackerel and
+// sardines, which only this check reads. Kept as it was: adding them there would change that check.
 const DINNER_PROTEIN =
-  /\b(ground beef|beef|steaks?|sirloin|lamb|veal|pork|salmon|tuna|cod|tilapia|halibut|shrimps?|prawns?|chickens?|turkeys?|mince|mackerel|sardines?)\b/i;
+  wordsRe("i", SAVOURY_MAIN_WORDS, "mackerel|sardines?");
 const BREAKFAST_PROTEIN =
   /\b(eggs?|yogh?urt|cottage|cheese|bacon|sausages?|milk|peanut butter|almond butter|almonds?|walnuts?|pecans?|tofu|beans?|lentils?|smoked salmon)\b/i;
 
@@ -949,20 +954,23 @@ export const TITLE_NON_FOOD = new Set([
 //
 // So the category check is the sole authority on these words: it decides, and
 // the token loop skips them entirely rather than getting a second vote.
+// Fish, pasta, legume and grain start from the shared lists (lib/food-words.ts); the words after the list
+// are the ones only this check reads. "seafood" and "noodle" keep their own shorter lists (a seafood dish
+// with tilapia or halibut, a noodle dish with penne): widening them would change what the check passes.
 const CATEGORY_MEMBERS: { word: RegExp; token: string; members: RegExp }[] = [
   { word: /\bcheeses?\b/i, token: "cheese", members: /\b(cheeses?|cheddar|parmesan|feta|mozzarella|ricotta|cottage|halloumi|gouda|brie|goat|paneer|queso|nutritional yeast|cashews?)\b/i },
   { word: /\bberr(y|ies)\b/i, token: "berry", members: /\b(berr(y|ies)|strawberr(y|ies)|blueberr(y|ies)|raspberr(y|ies)|blackberr(y|ies)|cranberr(y|ies))\b/i },
   { word: /\bnuts?\b/i, token: "nut", members: /\b(nuts?|almonds?|walnuts?|pecans?|cashews?|pistachios?|hazelnuts?|peanuts?|macadamias?)\b/i },
   { word: /\bcitrus\b/i, token: "citrus", members: /\b(lemons?|limes?|oranges?|grapefruits?|citrus|clementines?|mandarins?)\b/i },
-  { word: /\bfish\b/i, token: "fish", members: /\b(fish|salmon|tuna|cod|tilapia|halibut|haddock|catfish|trout|sardines?|mackerel|anchov(y|ies)|pollock|sole)\b/i },
+  { word: /\bfish\b/i, token: "fish", members: wordsRe("i", FISH_WORDS, "anchov(y|ies)|pollock|sole") },
   { word: /\bseafood\b/i, token: "seafood", members: /\b(fish|salmon|tuna|cod|shrimps?|prawns?|scallops?|mussels?|clams?|crab|lobster|squid|calamari|seafood)\b/i },
   { word: /\bpoultry\b/i, token: "poultry", members: /\b(chickens?|turkeys?|ducks?|poultry)\b/i },
   { word: /\bmelons?\b/i, token: "melon", members: /\b(melons?|watermelons?|cantaloupes?|honeydew)\b/i },
-  { word: /\bpastas?\b/i, token: "pasta", members: /\b(pasta|spaghetti|macaroni|penne|orzo|fusilli|rigatoni|linguine|tagliatelle|noodles?|couscous)\b/i },
+  { word: /\bpastas?\b/i, token: "pasta", members: wordsRe("i", PASTA_WORDS, "fusilli|rigatoni|linguine|tagliatelle|couscous") },
   { word: /\bnoodles?\b/i, token: "noodle", members: /\b(noodles?|pasta|spaghetti|ramen|udon|soba|vermicelli)\b/i },
-  { word: /\blegumes?\b/i, token: "legume", members: /\b(beans?|lentils?|chickpeas?|garbanzos?|peas?|legumes?|edamame)\b/i },
+  { word: /\blegumes?\b/i, token: "legume", members: wordsRe("i", PULSE_WORDS, "beans?|peas?|legumes?|edamame") },
   { word: /\bsquash(es)?\b/i, token: "squash", members: /\b(squash(es)?|zucchini|courgettes?|pumpkins?|butternut|marrow)\b/i },
-  { word: /\bgrains?\b/i, token: "grain", members: /\b(grains?|rice|quinoa|oats?|barley|bulgur|farro|millet|wheat|couscous)\b/i },
+  { word: /\bgrains?\b/i, token: "grain", members: wordsRe("i", WHOLE_GRAIN_WORDS, "grains?|rice|oats?|millet|wheat|couscous") },
   { word: /\bmeats?\b/i, token: "meat", members: /\b(meats?|beef|pork|lamb|veal|chickens?|turkeys?|steaks?|mince|bacon|sausages?|hams?)\b/i },
 ];
 /** The tokens the category check owns; the token loop must not re-judge them. */
@@ -1086,6 +1094,7 @@ function notAHeadline(name: string): boolean {
 
 // What a reader calls the dish. Two tiers, because "Greek Yogurt Veggie
 // Omelette" is an egg dish and cheese is a topping on most dishes that carry it.
+// Its own list on purpose: what a dish is NAMED after (eggs, tofu and pulses too), not what a savoury main is.
 const HEADLINE_ANCHOR =
   /\b(chicken|turkey|beef|pork|lamb|veal|salmon|tuna|cod|tilapia|halibut|sardines?|mackerel|shrimps?|prawns?|fish|eggs?|tofu|tempeh|seitan|lentils?|chickpeas?|garbanzos?|beans?)\b/i;
 const HEADLINE_DAIRY = /\b(yogh?urt|cheese|feta|paneer|cottage|ricotta|mozzarella|parmesan)\b/i;
@@ -1387,6 +1396,8 @@ export function methodNotUsed(name: string, steps: readonly string[] | null | un
  *     asks whether heat is applied at all in a step that mentions it.
  *   - generated dishes only. A curated recipe's steps were written by a person.
  */
+// Its own list on purpose: only what is unsafe raw. Bacon, sausage and shellfish are here; sardines and
+// mackerel are not. RAW_PROTEIN_WORD below asks a different question and reads cut words too.
 const MUST_BE_COOKED =
   /\b(chicken|turkey|duck|pork|bacon|sausages?|lamb|veal|beef|steaks?|mince|salmon|tuna|cod|tilapia|halibut|haddock|catfish|trout|pollock|shrimps?|prawns?|scallops?|mussels?|clams?|fish)\b/i;
 // Forms that arrive already cooked, cured or safe to eat as they are.
@@ -1468,8 +1479,9 @@ function heatReachesProtein(steps: readonly string[], head: string): boolean {
  * real dish — and neither are nuts, seeds, yoghurt or fruit.
  */
 const BREAKFAST_STARCH = /\b(oats?|oatmeal|porridge|granola|muesli)\b/i;
+// The shared savoury mains (lib/food-words.ts). DINNER_PROTEIN above also reads mackerel and sardines.
 const SAVOURY_PROTEIN =
-  /\b(ground beef|beef|steaks?|sirloin|lamb|veal|pork|salmon|tuna|cod|tilapia|halibut|shrimps?|prawns?|chickens?|turkeys?|mince)\b/i;
+  wordsRe("i", SAVOURY_MAIN_WORDS);
 
 export function breakfastStarchWithSavouryProtein(d: PlausibleDish): boolean {
   if (!d.generated) return false;
@@ -1571,6 +1583,8 @@ export function nameFromCookedForm(name: string, steps: readonly string[] | null
 // bakes, wash the celery, mushrooms, and bell peppers", where washing is
 // exactly right. Only what the verb is DONE TO counts.
 const RINSE_VERB = /\b(rinse|rinsing|wash|washing)\b/gi;
+// Its own list on purpose: the OBJECT of "rinse", so cut words count ("the breasts", "the fillets") and
+// cured meats do not. Not the same words as MUST_BE_COOKED above.
 const RAW_PROTEIN_WORD =
   /\b(chicken|poultry|turkey|beef|pork|steaks?|lamb|duck|breasts?|thighs?|drumsticks?|mince|fillets?|filets?|salmon|trout|cod|tilapia|halibut|shrimps?|prawns?|fish)\b/i;
 /** Trailing "under cold running water" — part of the rinse, not of the object. */

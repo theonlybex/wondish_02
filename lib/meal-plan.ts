@@ -26,6 +26,7 @@ import { dailySodiumLimitMg, DAILY_SODIUM_MAX_MG as GENERAL_SODIUM_MAX_MG } from
 import { derivePatientBans, buildDietMatchers, evaluateDishAgainstProfile, ingredientGroupsOf, hasAnyBan, bannedNamesForPrompt, dislikedRecipeIds, PATIENT_DIET_INCLUDE } from "@/lib/diet-match";
 import { buildFoodMapText } from "@/lib/food-map";
 import { priceDish } from "@/lib/staple-density";
+import { FISH_WORDS, PASTA_WORDS, PULSE_WORDS, WHOLE_GRAIN_WORDS, wordsRe } from "@/lib/food-words";
 // Type-only import (erased at runtime). The implementation is loaded lazily at
 // the call site below via dynamic import — a static import here would create a
 // module cycle (meal-log → meal-plan → recipe-generation → fridge → meal-log)
@@ -125,16 +126,17 @@ function dishSignature(ings: { ingredient: { name: string } }[]): string {
 // they do not make it a fish dish.
 const CONDIMENT = /\b(sauces?|pastes?|seasonings?|powders?|broths?|stocks?|bouillon|extracts?|marinades?|dressings?|vinegars?)\b/i;
 
+// Seafood and legume start from the shared lists (lib/food-words.ts); shellfish, beans and peas are added here.
 const PROTEIN_TYPES: [string, RegExp][] = [
   ["chicken", /\bchickens?\b/i],
   ["beef", /\b(beef|steaks?|sirloins?|mince)\b/i],
   ["pork", /\b(pork|bacon|hams?|sausages?|chorizo|prosciutto)\b/i],
   ["turkey", /\bturkeys?\b/i],
   ["lamb", /\blambs?\b/i],
-  ["seafood", /\b(fish|salmon|tuna|cod|tilapia|halibut|haddock|catfish|trout|sardines?|mackerel|shrimps?|prawns?|scallops?|mussels?|clams?)\b/i],
+  ["seafood", wordsRe("i", FISH_WORDS, "shrimps?|prawns?|scallops?|mussels?|clams?")],
   ["egg", /\beggs?\b/i],
   ["tofu", /\b(tofu|tempeh|seitan)\b/i],
-  ["legume", /\b(beans?|lentils?|chickpeas?|garbanzos?|peas?)\b/i],
+  ["legume", wordsRe("i", PULSE_WORDS, "beans?|peas?")],
 ];
 /** Slots on one day that may share a primary protein. */
 export const MAX_SAME_PROTEIN_PER_DAY = 2;
@@ -211,13 +213,16 @@ export function dishSodiumMg(
 }
 
 // Starches that define a plate. Two dishes a day may share one.
+// Pasta and grain start from the shared lists (lib/food-words.ts). The families are the planner's own and are
+// kept as they were: couscous counts as a pasta here (a grain for the dish judge), oats are their own base,
+// and the legume base reads lentils, chickpeas and beans but not "garbanzo".
 const CARB_BASES: [string, RegExp][] = [
   ["rice", /\brice\b/i],
-  ["pasta", /\b(pasta|spaghetti|noodles?|macaroni|penne|orzo|couscous)\b/i],
+  ["pasta", wordsRe("i", PASTA_WORDS, "couscous")],
   ["bread", /\b(breads?|toast|muffins?|bagels?|pitas?|tortillas?|wraps?|buns?|rolls?|crackers?|crumbs?|naan|baguettes?)\b/i],
   ["oats", /\b(oats?|oatmeal|porridge|granola)\b/i],
   ["potato", /\bpotato(es)?\b/i],
-  ["grain", /\b(quinoa|bulgur|farro|barley|millet)\b/i],
+  ["grain", wordsRe("i", WHOLE_GRAIN_WORDS, "millet")],
   ["legume", /\b(lentils?|chickpeas?|beans?)\b/i],
 ];
 

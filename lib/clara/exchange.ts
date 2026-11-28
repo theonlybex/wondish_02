@@ -10,6 +10,7 @@
 import type { ClaraRecipe } from "./parts";
 import { proteinKind, type HomeProtein } from "./dish-protein";
 import { foodMatches } from "./kept-foods";
+import { PASTA_WORDS, WHOLE_GRAIN_WORDS, wordsRe } from "../food-words";
 
 export interface Family {
   key: string;
@@ -21,6 +22,8 @@ export interface Family {
 
 // The families of the design (dish brain, "B. Ingredients check before cooking").
 // Order matters: the first match wins ("sweet potatoes" before "potatoes" is not needed, both are roots).
+// Pasta and grains start from the shared lists (lib/food-words.ts). Rice is a grain here (it stands in for
+// quinoa), which it is not for the dish judge or the planner; those families are kept as they were.
 export const FAMILIES: readonly Family[] = [
   { key: "stock", match: /\b(stock|broth|bouillon)\b/i, members: ["vegetable stock", "chicken stock", "water"] },
   { key: "vinegars", match: /\bvinegar\b/i, members: ["apple cider vinegar", "white wine vinegar", "lemon juice"] },
@@ -41,9 +44,9 @@ export const FAMILIES: readonly Family[] = [
   // The woody herbs, usually dried in a home kitchen: one stands in for another, a soft fresh herb does not.
   { key: "dried herbs", match: /\b(oregano|thyme|rosemary|sage|tarragon|marjoram|italian seasoning)\b/i, members: ["thyme", "oregano", "rosemary"] },
   { key: "citrus", match: /\b(lemons?|limes?|oranges?|grapefruit)\b/i, members: ["lemon", "lime"] },
-  { key: "pasta", match: /\b(pasta|spaghetti|penne|noodles?|macaroni|fusilli|orzo|linguine|fettuccine)\b/i, members: ["pasta", "noodles"] },
+  { key: "pasta", match: wordsRe("i", PASTA_WORDS, "fusilli|linguine|fettuccine"), members: ["pasta", "noodles"] },
   { key: "bread", match: /\b(bread|toast|tortillas?|pitas?|buns?|bagels?|naan|rolls?)\b/i, members: ["bread", "tortillas", "pita"] },
-  { key: "grains", match: /\b(rice|quinoa|barley|couscous|bulgur|farro|oats?|polenta|millet)\b/i, members: ["rice", "quinoa", "couscous", "bulgur"] },
+  { key: "grains", match: wordsRe("i", WHOLE_GRAIN_WORDS, "rice|couscous|oats?|polenta|millet"), members: ["rice", "quinoa", "couscous", "bulgur"] },
   { key: "yogurt", match: /\b(yogh?urt|kefir|sour cream|cr[eè]me fra[iî]che)\b/i, members: ["plain yogurt", "Greek yogurt", "sour cream"] },
   { key: "milks", match: /\b(milk|cream|half[- ]and[- ]half)\b/i, members: ["milk", "oat milk", "soy milk"] },
   { key: "soft cheese", match: /\b(feta|goat cheese|ricotta|cottage cheese|cream cheese|mozzarella|halloumi|paneer)\b/i, members: ["feta", "mozzarella", "ricotta"] },
@@ -62,6 +65,7 @@ export function familyOf(name: string): Family | null {
   return FAMILIES.find((f) => f.match.test(name)) ?? null;
 }
 
+// Its own list on purpose: "does the dish already have a starch", across every family at once.
 const STARCHY = /\b(rice|potato(es)?|pasta|spaghetti|noodles?|quinoa|couscous|bulgur|barley|bread|tortillas?)\b/i;
 
 export interface SwapOption { name: string; atHome: boolean }

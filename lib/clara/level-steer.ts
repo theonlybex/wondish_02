@@ -8,6 +8,7 @@ import { FIBRE_RICH_EXAMPLES, SODIUM_REASON_MAX_MG } from "@/lib/dish-reasons";
 import { computeMealCalories } from "@/lib/caloric-engine";
 import type { MealType } from "@/lib/local-date";
 import { foodMatches } from "./kept-foods";
+import { FISH_WORDS, wordsRe } from "@/lib/food-words";
 
 export type SteerRow = Pick<FullLevelRow, "key" | "name" | "direction" | "target" | "amount" | "word">;
 export interface PictureLevels { little: readonly string[]; aLot: readonly string[] }
@@ -150,8 +151,10 @@ export const RICH_FOODS: Readonly<Record<FullLevelKey, string>> = {
 
 // The allergen groups of the example foods above. A profile can ban a whole group ("fish") with no
 // food names stored, and an example is only a word, with no catalog row to carry its groups.
+// Fish starts from the shared list (lib/food-words.ts), plus anchovies. Kept as it was: "pollock" and "sole",
+// which the dish-name check reads as fish (lib/dish-plausibility.ts), are not read here.
 const EXAMPLE_GROUPS: readonly (readonly [RegExp, readonly string[]])[] = [
-  [/\b(fish|salmon|sardines?|mackerel|tuna|tilapia|catfish|cod|trout|anchov(?:y|ies)|halibut|haddock)\b/, ["BIG9-FISH"]],
+  [wordsRe("", FISH_WORDS, "anchov(?:y|ies)"), ["BIG9-FISH"]],
   [/\b(shrimp|prawns?|crab|lobster|crayfish)\b/, ["BIG9-CRUSTACEAN"]],
   [/\b(eggs?|mayonnaise|mayo)\b/, ["BIG9-EGG"]],
   // Every cheese by its own name too: "gouda" was offered in place of parmesan to a person with a
