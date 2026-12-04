@@ -10,6 +10,7 @@
 // Design: docs/superpowers/specs/2026-12-04-clara-saved-recipes-design.md
 import type Anthropic from "@anthropic-ai/sdk";
 import { CLARA_MODEL } from "./anthropic-client";
+import { evaluateDishAgainstProfile, hasAnyBan, type DietMatchers } from "@/lib/diet-match";
 
 /** The sections of the Recipes list, in the order the app shows them. */
 export const RECIPE_DISH_TYPES: readonly string[] = [
@@ -321,4 +322,86 @@ export async function extractRecipe(client: RecipeModel, input: SaveRecipeBody):
   } catch {
     return null;
   }
+}
+
+// ── warnings and the wire shape ─────────────────────────────────────────────
+
+const MAX_WARNINGS = 6;
+
+/**
+ * One line per ingredient the person must not eat, from their diet as it is
+ * now (lib/diet-match.ts, the same matching every food surface uses). A recipe
+ * is someone else's dish, so it is kept and marked, not refused. When an
+ * ingredient is banned twice, the allergy is the reason given.
+ */
+export function recipeWarnings(ingredientNames: string[], matchers: DietMatchers): string[] {
+  if (ingredientNames.length === 0 || !hasAnyBan(matchers)) return [];
+  const { violations } = evaluateDishAgainstProfile(ingredientNames, matchers);
+  const byIngredient = new Map<string, { term: string; allergy: boolean }>();
+  for (const v of violations) {
+    const ingredient = v.ingredient.trim().toLowerCase();
+    const allergy = v.source === "allergy";
+    const seen = byIngredient.get(ingredient);
+    if (!seen || (allergy && !seen.allergy)) byIngredient.set(ingredient, { term: v.term.trim().toLowerCase(), allergy });
+  }
+  const lines: string[] = [];
+  for (const [ingredient, { term, allergy }] of byIngredient) {
+    if (lines.length >= MAX_WARNINGS) break;
+    lines.push(
+      allergy
+        ? `Has ${ingredient}. You are allergic to ${term}.`
+        : `Has ${ingredient}. ${term.charAt(0).toUpperCase()}${term.slice(1)} is not in your diet.`,
+    );
+  }
+  return lines;
+}
+
+/** The columns of a ClaraSavedRecipe row that the app is shown. */
+export interface StoredRecipeRow {
+  id: string;
+  name: string;
+  dishType: string;
+  sourceUrl: string;
+  author: string | null;
+  servings: number | null;
+  minutes: number | null;
+  ingredients: unknown;
+  steps: string[];
+  notes: string | null;
+  createdAt: Date;
+}
+
+/** `Recipe` in the wire contract of /api/clara/recipes. */
+export interface RecipeView {
+  id: string;
+  name: string;
+  dishType: string;
+  sourceUrl: string;
+  author: string | null;
+  servings: number | null;
+  minutes: number | null;
+  ingredients: SavedIngredient[];
+  steps: string[];
+  notes: string | null;
+  warnings: string[];
+  savedAt: string;
+}
+
+/** A stored recipe as the app gets it, with warnings for the person's diet today. */
+export function recipeView(row: StoredRecipeRow, matchers: DietMatchers): RecipeView {
+  const ingredients = readStoredIngredients(row.ingredients);
+  return {
+    id: row.id,
+    name: row.name,
+    dishType: dishTypeOf(row.dishType),
+    sourceUrl: row.sourceUrl,
+    author: row.author,
+    servings: row.servings,
+    minutes: row.minutes,
+    ingredients,
+    steps: row.steps,
+    notes: row.notes,
+    warnings: recipeWarnings(ingredients.map((i) => i.name), matchers),
+    savedAt: row.createdAt.toISOString(),
+  };
 }

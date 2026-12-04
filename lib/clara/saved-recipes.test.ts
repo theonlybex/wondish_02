@@ -13,11 +13,14 @@ import {
   parseInstagramLink,
   parseSaveRecipeBody,
   readStoredIngredients,
+  recipeView,
+  recipeWarnings,
   savedRecipeSystemPrompt,
   type RecipeModel,
   type SaveRecipeBody,
 } from "./saved-recipes";
 import { CLARA_MODEL } from "./anthropic-client";
+import { buildDietMatchers, derivePatientBans } from "../diet-match";
 
 const REEL = { key: "instagram:CHI1Hgbl07E", url: "https://www.instagram.com/reel/CHI1Hgbl07E/" };
 
@@ -374,4 +377,86 @@ test("the model saying it is not a recipe comes back as not a recipe", async () 
   const reply = { isRecipe: false, name: "", dishType: "Other", servings: null, minutes: null, ingredients: [], steps: [], notes: null };
   const out = await extractRecipe(fakeModel({ content: [{ type: "text", text: JSON.stringify(reply) }] }).client, material());
   assert.equal(out?.isRecipe, false);
+});
+
+// ── warnings ────────────────────────────────────────────────────────────────
+
+const emptyProfile = { foodAllergies: [], foodToAvoid: [], healthConditions: [], foodPreferences: [], motivations: [] };
+const noBans = buildDietMatchers(derivePatientBans(emptyProfile));
+const peanutAllergy = buildDietMatchers(derivePatientBans({ ...emptyProfile, foodAllergies: [{ food: { name: "Peanuts", bannedIngredients: [{ name: "peanut" }] } }] }));
+const noPork = buildDietMatchers(derivePatientBans({ ...emptyProfile, foodToAvoid: [{ food: { name: "Pork", bannedIngredients: [{ name: "bacon" }, { name: "ham" }] } }] }));
+
+test("an allergy and a matching ingredient give one plain line", () => {
+  assert.deepEqual(recipeWarnings(["grape tomatoes", "Peanut butter", "salt"], peanutAllergy), ["Has peanut butter. You are allergic to peanut."]);
+});
+
+test("a food the diet leaves out is named with the banned term capitalised", () => {
+  assert.deepEqual(recipeWarnings(["pork belly", "rice"], noPork), ["Has pork belly. Pork is not in your diet."]);
+  assert.deepEqual(recipeWarnings(["smoked bacon"], noPork), ["Has smoked bacon. Bacon is not in your diet."]);
+});
+
+test("an ingredient matched by two bans gives one line, and the allergy wins", () => {
+  const both = buildDietMatchers(derivePatientBans({
+    ...emptyProfile,
+    foodToAvoid: [{ food: { name: "Peanut butter", bannedIngredients: [] } }],
+    foodAllergies: [{ food: { name: "Peanuts", bannedIngredients: [] } }],
+  }));
+  assert.deepEqual(recipeWarnings(["peanut butter"], both), ["Has peanut butter. You are allergic to peanut."]);
+  assert.deepEqual(recipeWarnings(["peanut butter", "Peanut Butter", " peanut butter "], both).length, 1, "the same ingredient listed twice is one line");
+});
+
+test("no bans gives no warnings", () => {
+  assert.deepEqual(recipeWarnings(["peanut butter", "bacon"], noBans), []);
+  assert.deepEqual(recipeWarnings([], peanutAllergy), []);
+});
+
+test("at most six warnings", () => {
+  const names = ["bacon", "ham", "pork belly", "pork chop", "pork loin", "pork ribs", "pork mince", "smoked ham"];
+  const lines = recipeWarnings(names, noPork);
+  assert.equal(lines.length, 6);
+  assert.equal(lines[0], "Has bacon. Bacon is not in your diet.");
+});
+
+test("the view copies the row, dates it, reads the ingredients defensively and warns", () => {
+  const row = {
+    id: "r1",
+    name: "Satay noodles",
+    dishType: "Noodles",
+    sourceUrl: REEL.url,
+    author: "pastabased",
+    servings: 2,
+    minutes: 25,
+    ingredients: [{ name: "rice noodles", amount: "200 g" }, { name: "peanut butter" }, "junk"],
+    steps: ["Boil the noodles.", "Stir in the sauce."],
+    notes: "Keeps two days.",
+    createdAt: new Date("2026-12-04T10:11:12.000Z"),
+    // What a Prisma row also carries must not reach the wire.
+    patientId: "p1",
+    sourceKey: REEL.key,
+  };
+  assert.deepEqual(recipeView(row, peanutAllergy), {
+    id: "r1",
+    name: "Satay noodles",
+    dishType: "Noodles",
+    sourceUrl: REEL.url,
+    author: "pastabased",
+    servings: 2,
+    minutes: 25,
+    ingredients: [{ name: "rice noodles", amount: "200 g" }, { name: "peanut butter", amount: null }],
+    steps: ["Boil the noodles.", "Stir in the sauce."],
+    notes: "Keeps two days.",
+    warnings: ["Has peanut butter. You are allergic to peanut."],
+    savedAt: "2026-12-04T10:11:12.000Z",
+  });
+});
+
+test("the view shows a stored dish type outside the list as Other, and nulls stay null", () => {
+  const view = recipeView(
+    { id: "r2", name: "Thing", dishType: "Casserole", sourceUrl: REEL.url, author: null, servings: null, minutes: null, ingredients: null, steps: [], notes: null, createdAt: new Date(0) },
+    noBans,
+  );
+  assert.equal(view.dishType, "Other");
+  assert.deepEqual([view.author, view.servings, view.minutes, view.notes], [null, null, null, null]);
+  assert.deepEqual(view.ingredients, []);
+  assert.deepEqual(view.warnings, []);
 });
