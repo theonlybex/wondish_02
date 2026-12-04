@@ -54,19 +54,22 @@ export async function POST(req: NextRequest) {
     const existing = await prisma.claraSavedRecipe.findUnique({ where });
     if (existing) return NextResponse.json({ recipe: recipeView(existing, matchers), created: false });
 
+    // The spend guard first: a save refused because Clara is resting must
+    // not use up one of the day's 20.
+    const guard = await guardClaraAppSpend(caller.userId);
+    if (!guard.ok) return NextResponse.json(guard.body, { status: guard.status });
     const daily = await rateLimit("clara-recipe-save", caller.userId, SAVES_PER_DAY, 86400);
     if (!daily.success) {
       return NextResponse.json({ error: "You have saved 20 recipes today. Try again tomorrow.", code: "DAILY_LIMIT" }, { status: 429 });
     }
-    const guard = await guardClaraAppSpend(caller.userId);
-    if (!guard.ok) return NextResponse.json(guard.body, { status: guard.status });
 
     let recipe: ExtractedRecipe | null;
     try {
       recipe = await extractRecipe(anthropic, body.value);
     } catch (err) {
       const busy = claraBusyStatus(err);
-      if (busy) return NextResponse.json({ error: CLARA_BUSY_MESSAGE }, { status: busy });
+      // Always 503 here: the app reads a 429 from this route as a limit on the person.
+      if (busy) return NextResponse.json({ error: CLARA_BUSY_MESSAGE }, { status: 503 });
       throw err;
     }
     if (!recipe) return NextResponse.json({ error: "Clara could not read that" }, { status: 502 });

@@ -132,7 +132,7 @@ export function parseSaveRecipeBody(
   if (!link) return { ok: false, status: 400, error: "Clara can save Instagram videos for now", code: "UNSUPPORTED_LINK" };
   const caption = text(b.caption, MAX_CAPTION);
   const transcript = text(b.transcript, MAX_TRANSCRIPT);
-  const author = typeof b.author === "string" ? text(b.author.trim().replace(/^@+/, ""), MAX_AUTHOR) : "";
+  const author = typeof b.author === "string" ? text(b.author.replace(/[^A-Za-z0-9._]/g, ""), MAX_AUTHOR) : "";
   const frames = parseFrames(b.frames);
   if (caption.length === 0 && transcript.length === 0 && frames.length === 0) {
     return { ok: false, status: 422, error: "Clara could not read this video", code: "NOTHING_TO_READ" };

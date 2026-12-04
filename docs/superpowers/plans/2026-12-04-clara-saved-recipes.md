@@ -289,3 +289,15 @@ What the person sees:
 - [ ] Independent review of the server diff and of the app diff (contract walk against the pinned wire contract, the five Review Focus lines, the food-surface sync rule). Fix Critical and Important findings.
 - [ ] Server: push the branch, merge to `main`, `prisma migrate deploy`, push `main` (Vercel deploys), probe `GET https://www.wondish.io/api/clara/recipes` without a token: JSON 401.
 - [ ] App: device build with the live Clerk key and install on "BIG YOO"; share a real cooking video from Instagram; check the recipe.
+
+---
+
+## AMENDMENT 2026-12-04: review findings folded in
+
+- The spend guard runs before the 20-a-day limiter, so a save refused because Clara is resting does not use up one of the 20.
+- A busy model is always answered 503 on this route. The only 429 with a `code` the app acts on is `DAILY_LIMIT` (new `APIError.dailyLimit`); a 429 without that code counts as an ordinary failed try.
+- `author` keeps only `[A-Za-z0-9._]`.
+- App: only a lost connection leaves a link untouched; any other failure to fetch the post makes that link fail on its own instead of stopping the queue. Clara resting stops the run and counts nothing. The queue is re-read on every pass, so a link pasted or retried mid-run is picked up.
+- Warnings are worded with the ban's own term ("You are allergic to peanut."), as `lib/diet-match.ts` reports it.
+- Known limit, same as the dishes Clara writes herself: warnings match by ingredient name. A ban that exists only as an allergen group, with no name behind it, gives no warning, because a video's ingredients are free text with no catalog entry.
+- `T3` fixtures are a launch argument (`-recipes loaded|empty|error|pending`) rather than new `LaunchFixtures` cases.
