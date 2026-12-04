@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   MAX_AUTHOR,
   MAX_CAPTION,
@@ -459,4 +460,75 @@ test("the view shows a stored dish type outside the list as Other, and nulls sta
   assert.deepEqual([view.author, view.servings, view.minutes, view.notes], [null, null, null, null]);
   assert.deepEqual(view.ingredients, []);
   assert.deepEqual(view.warnings, []);
+});
+
+// ── the routes ──────────────────────────────────────────────────────────────
+
+const route = readFileSync("app/api/clara/recipes/route.ts", "utf8");
+const idRoute = readFileSync("app/api/clara/recipes/[id]/route.ts", "utf8");
+const migration = readFileSync("prisma/migrations/20261204120000_clara_saved_recipes/migration.sql", "utf8");
+
+test("saving: signed in, rate limited, the saved post is returned before the daily limit, the spend guard and the model", () => {
+  const at = (needle: string) => {
+    const i = route.indexOf(needle);
+    assert.ok(i > 0, `the route has ${needle}`);
+    return i;
+  };
+  const order = [
+    at("resolveClaraCaller()"),
+    at('rateLimit("clara-recipes", caller.userId, 30, 60)'),
+    at("req.json()"),
+    at("parseSaveRecipeBody(raw)"),
+    at('code: "PROFILE_INCOMPLETE"'),
+    at("prisma.claraSavedRecipe.findUnique({ where })"),
+    at("created: false"),
+    at('rateLimit("clara-recipe-save", caller.userId, SAVES_PER_DAY, 86400)'),
+    at('code: "DAILY_LIMIT"'),
+    at("guardClaraAppSpend(caller.userId)"),
+    at("extractRecipe(anthropic, body.value)"),
+    at("claraBusyStatus(err)"),
+    at('{ error: "Clara could not read that" }, { status: 502 }'),
+    at('code: "NOT_A_RECIPE"'),
+    at("prisma.claraSavedRecipe.create("),
+    at('err.code === "P2002"'),
+    at('claraMetric("recipe_saved"'),
+    at("created: true"),
+  ];
+  assert.deepEqual(order, [...order].sort((a, b) => a - b), "the guards run in the planned order");
+  assert.match(route, /const SAVES_PER_DAY = 20;/);
+  assert.match(route, /You have saved 20 recipes today\. Try again tomorrow\./);
+  assert.match(route, /That video does not seem to have a recipe/);
+  assert.match(route, /export const maxDuration = 60;/);
+  assert.match(route, /createAnthropic\(\{ timeout: 45_000, maxRetries: 0 \}\)/);
+});
+
+test("listing: newest first, at most 300, with the fixed dish types, and an empty list before a profile exists", () => {
+  assert.match(route, /rateLimit\("clara-recipes", caller\.userId, 60, 60\)/);
+  assert.match(route, /orderBy: \[\{ createdAt: "desc" \}/);
+  assert.match(route, /take: MAX_LISTED/);
+  assert.match(route, /const MAX_LISTED = 300;/);
+  assert.match(route, /recipes: \[\], dishTypes: RECIPE_DISH_TYPES/);
+});
+
+test("deleting is scoped to the caller: someone else's id is a 404", () => {
+  assert.match(idRoute, /deleteMany\(\{ where: \{ id: params\.id, patientId: caller\.patient\.id \} \}\)/);
+  assert.match(idRoute, /\{ error: "Recipe not found" \}, \{ status: 404 \}/);
+  assert.match(idRoute, /\{ ok: true \}/);
+});
+
+test("the server never fetches the post: no fetch and no outbound address in the recipe code", () => {
+  const lib = readFileSync("lib/clara/saved-recipes.ts", "utf8");
+  for (const src of [route, idRoute, lib]) {
+    assert.doesNotMatch(src, /\bfetch\(/);
+    assert.doesNotMatch(src, /\baxios\b|\bundici\b|node:https?/);
+  }
+});
+
+test("the migration only adds the new table, its two indexes and the cascade to Patient", () => {
+  const statements = migration.split("\n").filter((l) => /^(CREATE|ALTER|DROP|UPDATE|DELETE|INSERT)\b/.test(l));
+  assert.equal(statements.length, 4);
+  assert.match(statements[0], /^CREATE TABLE "ClaraSavedRecipe" \($/);
+  assert.match(migration, /CREATE UNIQUE INDEX "ClaraSavedRecipe_patientId_sourceKey_key" ON "ClaraSavedRecipe"\("patientId", "sourceKey"\);/);
+  assert.match(migration, /CREATE INDEX "ClaraSavedRecipe_patientId_createdAt_idx" ON "ClaraSavedRecipe"\("patientId", "createdAt"\);/);
+  assert.match(migration, /FOREIGN KEY \("patientId"\) REFERENCES "Patient"\("id"\) ON DELETE CASCADE ON UPDATE CASCADE;/);
 });

@@ -213,7 +213,7 @@ test("the login URL itself is built on the request origin only", () => {
 test("API/XHR callers stay on the JSON 401 branch: no login redirect is built for them", () => {
   // The handler checks wantsJson401 BEFORE building the login redirect; pin
   // that ordering by asserting the classification for the routes iOS uses.
-  for (const p of ["/api/meal-log", "/api/billing/checkout", "/api/journal"]) {
+  for (const p of ["/api/meal-log", "/api/billing/checkout", "/api/journal", "/api/clara/recipes", "/api/clara/recipes/abc123"]) {
     assert.equal(wantsJson401(p), true, `${p} must get a JSON 401, never a 307`);
   }
 });
@@ -237,7 +237,7 @@ test("cron routes are public at the middleware so their own CRON_SECRET check ru
 });
 
 test("other api routes stay behind auth", () => {
-  for (const path of ["/api/clara/chat", "/api/clara/conversations", "/api/me", "/api/cronjobs", "/api/admin/cron/x"]) {
+  for (const path of ["/api/clara/chat", "/api/clara/conversations", "/api/clara/recipes", "/api/clara/recipes/abc123", "/api/me", "/api/cronjobs", "/api/admin/cron/x"]) {
     assert.equal(publicPath(path), false, `expected ${path} to require auth`);
   }
 });
