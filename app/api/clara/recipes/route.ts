@@ -92,6 +92,7 @@ export async function POST(req: NextRequest) {
           ingredients: recipe.ingredients as unknown as Prisma.InputJsonValue,
           steps: recipe.steps,
           notes: recipe.notes,
+          writtenBy: recipe.writtenBy,
         },
       });
     } catch (err) {
@@ -103,6 +104,7 @@ export async function POST(req: NextRequest) {
     }
     claraMetric("recipe_saved", {
       dishType: recipe.dishType,
+      writtenBy: recipe.writtenBy,
       frames: body.value.frames.length,
       transcript: body.value.transcript.length > 0,
       caption: body.value.caption.length > 0,
