@@ -43,3 +43,30 @@ test("a group emptied by dislikes is dropped", () => {
   const p = ingredientsPayload(rows, [{ id: "salmon", name: "Salmon" }], []);
   assert.deepEqual(p.groups.map((g) => g.key), ["veg"]);
 });
+
+test("rules with the same kind and label merge into one, entries de-duplicated in order", () => {
+  const p = ingredientsPayload(rows, [], [
+    { kind: "trial", label: "Dairy trial", terms: ["milk", "Cheese"], groups: [] },
+    { kind: "allergy", label: "Peanuts", terms: ["peanuts"], groups: [] },
+    { kind: "trial", label: "Dairy trial", terms: ["cheese", "yogurt"], groups: [] },
+  ]);
+  assert.deepEqual(p.bad.rules, [
+    { kind: "trial", label: "Dairy trial", entries: ["milk", "Cheese", "yogurt"] },
+    { kind: "allergy", label: "Peanuts", entries: ["peanuts"] },
+  ]);
+});
+
+test("the same label under different kinds stays two rules", () => {
+  const p = ingredientsPayload(rows, [], [
+    { kind: "diet", label: "Your profile", terms: ["pork"], groups: [] },
+    { kind: "goal", label: "Your profile", terms: ["sugar"], groups: [] },
+  ]);
+  assert.deepEqual(p.bad.rules.map((r) => `${r.kind}:${r.label}`), ["diet:Your profile", "goal:Your profile"]);
+});
+
+test("a dislike outside the catalog hides the catalog food with the same name from Good", () => {
+  const p = ingredientsPayload(rows, [{ id: "legacy-mushrooms", name: " mushrooms " }], []);
+  const ids = p.groups.flatMap((g) => g.items.map((i) => i.id));
+  assert.deepEqual(ids, ["spinach", "salmon"]);
+  assert.deepEqual(p.bad.yours, [{ id: "legacy-mushrooms", name: " mushrooms ", groupKey: null }]);
+});
