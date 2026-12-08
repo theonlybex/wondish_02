@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ingredientBanCheck } from "./ingredient-bans";
+import { ingredientBanCheck, ruleEntries } from "./ingredient-bans";
 import type { PatientDietGraph } from "./diet-match";
 
 const empty = (): PatientDietGraph => ({
@@ -89,4 +89,9 @@ test("ingredients marked 'not for me' are hidden and listed as their own rule", 
   assert.deepEqual(check.rules, [{ kind: "dislike", label: "Not for me", terms: ["Mushrooms"], groups: [] }]);
   assert.deepEqual(check.reasonsFor("Mushrooms"), ["Not for me"]);
   assert.deepEqual(check.reasonsFor("Broccoli"), []);
+});
+
+test("ruleEntries puts group phrases before terms", () => {
+  assert.deepEqual(ruleEntries({ groups: ["BIG9-WHEAT", "XYZ"], terms: ["bread", "pasta"] }),
+    ["anything made with wheat", "XYZ", "bread", "pasta"]);
 });
