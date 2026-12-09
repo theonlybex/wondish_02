@@ -12,7 +12,7 @@ test("planSave lists only real changes and leaves unseen ids alone", () => {
   const plan = planSave(visible, current(), { atHome: ["salmon", "beef", "ghost"], favorites: ["salmon", "spinach"] });
   assert.deepEqual(plan.pantryAdd.sort(), ["beef", "salmon"]);
   assert.deepEqual(plan.pantryRemove, ["chicken"]);
-  assert.deepEqual(plan.likeUpsert.sort(), ["salmon", "spinach"]);
+  assert.deepEqual(plan.likeUpsert, ["salmon"]); // spinach is banned, so its heart is ignored
   assert.deepEqual(plan.likeDelete, ["chicken"]);
 });
 
@@ -45,6 +45,13 @@ test("bad wins over favourite and at home", () => {
 test("absent bad leaves dislikes alone", () => {
   const plan = planSave(new Set([...visible, "kale"]), current(), { atHome: [], favorites: [] });
   assert.deepEqual(plan.badUpsert, []);
+  assert.deepEqual(plan.badDelete, []);
+});
+
+test("absent bad never hearts or ticks a banned food", () => {
+  const plan = planSave(visible, current(), { atHome: ["spinach"], favorites: ["spinach"] });
+  assert.deepEqual(plan.pantryAdd, []);
+  assert.deepEqual(plan.likeUpsert, []);
   assert.deepEqual(plan.badDelete, []);
 });
 

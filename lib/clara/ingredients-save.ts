@@ -23,6 +23,9 @@ export function planSave(
         continue;
       }
       if (isBanned) plan.badDelete.push(id);
+    } else if (isBanned) {
+      // Without `bad` a ban stands: a stale screen's tick or heart must not undo it.
+      continue;
     }
     if (atHome.has(id) && !inPantry) plan.pantryAdd.push(id);
     if (!atHome.has(id) && inPantry) plan.pantryRemove.push(id);

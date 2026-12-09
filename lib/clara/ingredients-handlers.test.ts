@@ -125,6 +125,16 @@ test("PUT without bad writes no ban statement and leaves every ban in place", as
   assert.deepEqual((r.body as IngredientsPayload).bad.yours.map((b) => b.id), ["kale", "mushrooms"]);
 });
 
+test("PUT without bad keeps a ban when a stale list hearts and ticks that food", async () => {
+  const w = world({ prefs: [{ ingredientId: "mushrooms", liked: false }] });
+  const r = await putIngredients(w.caller(), { atHome: ["mushrooms", "salmon"], favorites: ["mushrooms"] }, w.deps);
+  assert.equal(r.status, 200);
+  assert.deepEqual(w.committed.filter((s) => s.op === "pref.upsert"), []);
+  assert.deepEqual([...w.pantry()], ["salmon"]);
+  assert.deepEqual(w.prefs(), [{ ingredientId: "mushrooms", liked: false }]);
+  assert.deepEqual((r.body as IngredientsPayload).bad.yours.map((b) => b.id), ["mushrooms"]);
+});
+
 test("PUT with more than 300 bad ids is refused with 422 and writes nothing", async () => {
   const w = world();
   const bad = Array.from({ length: 301 }, (_, i) => `id-${i}`);
