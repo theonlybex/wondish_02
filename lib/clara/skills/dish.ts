@@ -273,7 +273,7 @@ function recentFor(ctx: ClaraContext): Promise<RecentDishes> {
   return p;
 }
 
-async function recentDishes(patientId: string, today: string): Promise<RecentDishes> {
+export async function recentDishes(patientId: string, today: string): Promise<RecentDishes> {
   const from = new Date(`${today}T12:00:00Z`);
   from.setUTCDate(from.getUTCDate() - 7);
   const rows = await prisma.mealLog.findMany({

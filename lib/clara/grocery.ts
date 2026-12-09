@@ -61,7 +61,7 @@ export function lowLevels(week: readonly SteerRow[], picture: PictureLevels | nu
 }
 
 /** Protein foods are a catalog group, not a list. */
-const isProteinRow = (r: CatalogRow) => {
+export const isProteinRow = (r: CatalogRow) => {
   const k = proteinKind(r.name);
   // Bacon seasons a dish; it is not what a meal is built on.
   return k !== null && k.cls !== "dairy" && !/\bbacon\b/i.test(r.name);
@@ -122,14 +122,14 @@ export function richRows(key: FullLevelKey, rows: readonly CatalogRow[]): { row:
 }
 
 // The families of a kitchen: what a dish is built from. Seasonings, oils and sauces are not counted.
-const FAMILIES: readonly { key: string; title: string; one: string; has: (r: CatalogRow) => boolean; offer: (rows: readonly CatalogRow[]) => CatalogRow[] }[] = [
+export const FAMILIES: readonly { key: string; title: string; one: string; has: (r: CatalogRow) => boolean; offer: (rows: readonly CatalogRow[]) => CatalogRow[] }[] = [
   { key: "proteins", title: "Protein variety", one: "protein", has: isProteinRow, offer: (rows) => mixedProteins(rows.filter((r) => r.groupKey === "proteins" || isProteinRow(r))) },
   { key: "produce", title: "Vegetable and fruit variety", one: "vegetable or fruit", has: (r) => r.groupKey === "produce", offer: (rows) => ranked(PRODUCE_FIRST)(rows.filter((r) => r.groupKey === "produce")) },
   { key: "grains", title: "Grain and carb variety", one: "grain or carb", has: (r) => r.groupKey === "grains", offer: (rows) => ranked(GRAINS_FIRST)(rows.filter((r) => r.groupKey === "grains")) },
 ];
 
 /** What kind of food a row is, so a short list is not three kinds of rice or two of pasta: the protein's key, else the name's last word. */
-const kindOf = (r: CatalogRow): string => {
+export const kindOf = (r: CatalogRow): string => {
   const k = proteinKind(r.name);
   if (k && k.cls !== "dairy") return k.key.startsWith("ground ") ? k.key.slice(7) : k.key;
   if (/\b(spaghetti|penne|pasta|noodles?)\b/i.test(r.name)) return "pasta";
@@ -154,7 +154,7 @@ function pick(rows: readonly CatalogRow[], max: number): GroceryItem[] {
 const lowerFirst = (name: string) => name.charAt(0).toLowerCase() + name.slice(1);
 
 export const SMALL_SOURCES_NOTE = "No food we can suggest for your diet is a strong source of it. These give a little; fortified foods or a supplement are the usual way, and a doctor or pharmacist can say what suits you.";
-const SALTY = new Set(["Shredded cheddar", "Canned tuna", "Sliced bread", "Feta cheese", "Grated parmesan", "Bacon", "Shredded mozzarella"]);
+export const SALTY = new Set(["Shredded cheddar", "Canned tuna", "Sliced bread", "Feta cheese", "Grated parmesan", "Bacon", "Shredded mozzarella"]);
 export const NO_FOOD_NOTE = "No food we can suggest for your diet is a good source of it. Fortified foods (check the label suits you) or a supplement are the usual way; a doctor or pharmacist can say what suits you.";
 
 /**
