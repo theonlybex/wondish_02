@@ -7,6 +7,8 @@ import { createAnthropic, claraBusyStatus, CLARA_BUSY_MESSAGE } from "@/lib/anth
 import { buildDietMatchers, derivePatientBans } from "@/lib/diet-match";
 import { resolveClaraCaller } from "@/lib/clara/caller";
 import { PROFILE_INCOMPLETE_ERROR } from "@/lib/clara/chat-service";
+import { accountHasActivePremium } from "@/lib/auth";
+import { needsPremium, PREMIUM_REQUIRED } from "@/lib/clara/premium-gate";
 import { claraMetric } from "@/lib/clara/metric";
 import { RECIPE_DISH_TYPES, extractRecipe, parseSaveRecipeBody, recipeView, type ExtractedRecipe } from "@/lib/clara/saved-recipes";
 
@@ -43,6 +45,8 @@ export async function POST(req: NextRequest) {
     if (!caller.patient) {
       return NextResponse.json({ error: PROFILE_INCOMPLETE_ERROR, code: "PROFILE_INCOMPLETE" }, { status: 409 });
     }
+    // Saving a recipe from a video is part of Premium (lib/clara/premium-gate.ts; off until the flag is set).
+    if (needsPremium(accountHasActivePremium(caller.account.subscriptions))) return NextResponse.json(PREMIUM_REQUIRED, { status: 402 });
     const patientId = caller.patient.id;
     // The caller's patient is loaded with the diet graph (PATIENT_DIET_INCLUDE
     // inside PATIENT_FOOD_MAP_INCLUDE), so the warnings need no second query.

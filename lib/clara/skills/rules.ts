@@ -4,6 +4,7 @@
 // the two tools here when they say so in chat ("never put mushrooms in my
 // dishes"). Nothing here touches allergies or the diet: those stay in the
 // profile, and a rule of the person's can never override them.
+import { needsPremium, NEEDS_PREMIUM_MESSAGE } from "../premium-gate";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db";
 import type { ClaraContext, SkillTool, ToolResult } from "../types";
@@ -134,6 +135,8 @@ const invalid = (message: string): ToolResult => ({ ok: false, reason: "INVALID_
 
 export function makeRuleHandlers(deps: RulesDeps = prismaRulesDeps) {
   const add = async (ctx: ClaraContext, input: Record<string, unknown>): Promise<ToolResult> => {
+    // A rule of their own is part of Premium (premium-gate.ts; off until the flag is set). Removing one never is.
+    if (needsPremium(ctx.isPremium)) return { ok: false, reason: "NEEDS_PREMIUM", message: NEEDS_PREMIUM_MESSAGE };
     const text = cleanRuleText(input.text);
     if (!text) return invalid(`text is required: one short rule, at most ${MAX_USER_RULE_CHARS} characters`);
     // An allergy or an intolerance is never a rule: a rule is an instruction, the profile is enforced.

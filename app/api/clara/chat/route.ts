@@ -16,6 +16,7 @@ import {
 } from "@/lib/clara/chat-service";
 import { encodeEvent } from "@/lib/clara/ndjson";
 import { withBusyRetry } from "@/lib/clara/busy-retry";
+import { needsPremium, PREMIUM_REQUIRED } from "@/lib/clara/premium-gate";
 
 // Saved-chat Clara for web and iOS (spec §2). Five tool rounds, each its own
 // request; maxDuration bounds the whole turn (same reasoning as dish-checker).
@@ -64,6 +65,11 @@ async function handleChat(req: NextRequest) {
   // No Patient row (onboarding unfinished) — answered before any spend.
   if (!patient) {
     return NextResponse.json({ error: PROFILE_INCOMPLETE_ERROR, code: "PROFILE_INCOMPLETE" }, { status: 409 });
+  }
+
+  // A photo in chat is part of Premium (lib/clara/premium-gate.ts; off until the flag is set). Words alone are never refused.
+  if (parsed.photo && needsPremium(accountHasActivePremium(account.subscriptions))) {
+    return NextResponse.json(PREMIUM_REQUIRED, { status: 402 });
   }
 
   // Clara's own hidden cap and pools (spec §2a) — never guardAiSpend("claraApp").

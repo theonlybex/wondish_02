@@ -4,6 +4,8 @@ import { rateLimit } from "@/lib/rate-limit";
 import { guardClaraAppSpend } from "@/lib/ai-budget";
 import { createAnthropic } from "@/lib/anthropic";
 import { resolveClaraCaller } from "@/lib/clara/caller";
+import { accountHasActivePremium } from "@/lib/auth";
+import { needsPremium, PREMIUM_REQUIRED } from "@/lib/clara/premium-gate";
 import { parsePhoto } from "@/lib/clara/photo";
 import { PROFILE_INCOMPLETE_ERROR } from "@/lib/clara/chat-service";
 import { claraMetric } from "@/lib/clara/metric";
@@ -39,6 +41,8 @@ export async function POST(req: NextRequest) {
     if (!caller.patient) {
       return NextResponse.json({ error: PROFILE_INCOMPLETE_ERROR, code: "PROFILE_INCOMPLETE" }, { status: 409 });
     }
+    // The quick log is part of Premium (lib/clara/premium-gate.ts; off until the flag is set).
+    if (needsPremium(accountHasActivePremium(caller.account.subscriptions))) return NextResponse.json(PREMIUM_REQUIRED, { status: 402 });
 
     // A retry of a request that already logged: the same row, no second model call.
     const existing = await prisma.mealLog.findFirst({

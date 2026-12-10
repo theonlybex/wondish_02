@@ -1,3 +1,4 @@
+import { needsPremium, NEEDS_PREMIUM_MESSAGE } from "../premium-gate";
 import { prisma } from "@/lib/db";
 import type { ClaraContext, Skill, ToolResult } from "../types";
 
@@ -97,6 +98,8 @@ const invalid = (message: string): ToolResult => ({ ok: false, reason: "INVALID_
 
 export function makeMemoryHandlers(deps: MemoryDeps = prismaMemoryDeps) {
   const save = async (ctx: ClaraContext, input: Record<string, unknown>): Promise<ToolResult> => {
+    // Remembering is part of Premium (premium-gate.ts; off until the flag is set). Forgetting never is.
+    if (needsPremium(ctx.isPremium)) return { ok: false, reason: "NEEDS_PREMIUM", message: NEEDS_PREMIUM_MESSAGE };
     // Every whitespace run (newlines included) becomes one space, so a saved
     // note is always one line and can't pose as a second "[id] text" entry in
     // the prompt's memory block.
