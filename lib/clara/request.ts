@@ -1,9 +1,12 @@
 import { parseLocalDateStrict } from "@/lib/journal";
+import { parseChatBasket, type ChatBasket } from "./basket-dinner";
 
 export interface ClaraRequestOptions {
   clientDate?: string;
   tzOffsetMinutes?: number;
   surface: "web" | "ios" | "unknown";
+  /** This week's basket dinners from the app's Grocery tab; absent when none was sent or it was malformed. */
+  basket?: ChatBasket;
 }
 
 /**
@@ -30,5 +33,7 @@ export function parseClaraRequestOptions(body: unknown): ClaraRequestOptions {
 
   const surface = b.surface === "web" || b.surface === "ios" ? b.surface : "unknown";
 
-  return { clientDate, tzOffsetMinutes, surface };
+  const basket = parseChatBasket(b.basket);
+
+  return { clientDate, tzOffsetMinutes, surface, ...(basket ? { basket } : {}) };
 }

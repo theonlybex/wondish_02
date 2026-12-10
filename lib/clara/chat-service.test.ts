@@ -1071,3 +1071,57 @@ test("no log boxes are added when nothing was priced", async () => {
   assert.ok(res.ok);
   assert.equal((await collect(res.events)).some((e) => e.type === "choices"), false);
 });
+
+// ─── This week's basket dinners (lib/clara/basket-dinner.ts) ────────────────
+
+const weekBasket = { people: 2, dinners: [{ id: "r1", name: "Beef taco rice", cooked: false }, { id: "r2", name: "Lentil soup", cooked: true }] };
+const basketTurn = (deps: ChatServiceDeps, message: string) =>
+  startClaraAppTurn(deps, { patient, account, isPremium: false, message, options: { ...options, basket: weekBasket } });
+
+test("basket: with a basket and the dish skill, Clara is told the dinners and offered basket_dinner", async () => {
+  const { skill } = dishSkillStub();
+  const { deps, seen } = setup({ rounds: [{ deltas: ["Beef taco rice is next."] }], extraSkills: [skill] });
+  const res = await basketTurn(deps, "what's on this week?");
+  assert.ok(res.ok);
+  await collect(res.events);
+  assert.match(seen[0].system, /This week's basket dinners/);
+  assert.match(seen[0].system, /1\. Beef taco rice\n2\. Lentil soup \(already cooked this week\)/);
+  assert.ok(seen[0].tools.some((t) => t.name === "basket_dinner"));
+  assert.ok(!("toolChoice" in seen[0]));
+});
+
+test("basket: without a basket nothing is added; with one but the dish skill off, nothing is added either", async () => {
+  const { skill } = dishSkillStub();
+  const plain = setup({ rounds: [{ deltas: ["Ok."] }], extraSkills: [skill] });
+  const res = await turn(plain.deps, "what's on this week?");
+  assert.ok(res.ok);
+  await collect(res.events);
+  assert.ok(!plain.seen[0].system.includes("basket dinners"));
+  assert.ok(!plain.seen[0].tools.some((t) => t.name === "basket_dinner"));
+
+  const off = setup({ rounds: [{ deltas: ["Ok."] }] });
+  const res2 = await basketTurn(off.deps, "cook beef taco rice");
+  assert.ok(res2.ok);
+  await collect(res2.events);
+  assert.ok(!off.seen[0].system.includes("basket dinners"));
+  assert.ok(!off.seen[0].tools.some((t) => t.name === "basket_dinner"));
+  assert.ok(!("toolChoice" in off.seen[0]));
+});
+
+test("basket: asking to cook a basket dinner by name forces basket_dinner, not dish_suggest; another dish still goes to dish_suggest", async () => {
+  const { skill, calls } = dishSkillStub();
+  const named = setup({ rounds: [{ deltas: ["Here it is."] }], extraSkills: [skill] });
+  named.deps.onIntent = () => {};
+  const res = await basketTurn(named.deps, "help me cook the beef taco rice");
+  assert.ok(res.ok);
+  await collect(res.events);
+  assert.deepEqual(named.seen[0].toolChoice, { type: "tool", name: "basket_dinner" });
+
+  const other = setup({ rounds: [dishCall({ mealType: "breakfast" }), { deltas: ["Eggs."] }], extraSkills: [skill] });
+  other.deps.onIntent = () => {};
+  const res2 = await basketTurn(other.deps, "help me cook eggs");
+  assert.ok(res2.ok);
+  await collect(res2.events);
+  assert.deepEqual(other.seen[0].toolChoice, { type: "tool", name: "dish_suggest" });
+  assert.equal(calls[0][0], "dish_suggest");
+});

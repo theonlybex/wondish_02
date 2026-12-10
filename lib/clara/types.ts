@@ -84,6 +84,11 @@ export interface ClaraContext {
    * photo's questions run). From the saved conversation, never from model input.
    */
   photoId?: string;
+  /**
+   * This week's basket dinners, as the phone sent them with this message (lib/clara/basket-dinner.ts).
+   * Names for the prompt and ids for basket_dinner, which checks each id again before showing anything.
+   */
+  basket?: { people: number; dinners: { id: string; name: string; cooked: boolean }[] };
 }
 
 export interface SkillTool {

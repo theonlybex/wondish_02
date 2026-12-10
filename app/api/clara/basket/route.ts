@@ -10,7 +10,7 @@ import { rateLimit } from "@/lib/rate-limit";
 // POST /api/clara/basket
 //   { today, settings?: { people, dinners, maxMinutes, variety, budget },
 //     removed?: [id], added?: [id], swaps?: [{ from, to }],
-//     keptDishes?: [recipeId], skippedDishes?: [recipeId], bought?: [id], unbought?: [id] }
+//     keptDishes?: [recipeId], skippedDishes?: [recipeId], cookedDishes?: [recipeId], bought?: [id], unbought?: [id] }
 //   -> { basket }
 // The server keeps nothing about the basket: the app holds the person's dials
 // and edits for the week and sends them each time, and the basket is worked
@@ -47,16 +47,17 @@ export async function POST(req: NextRequest) {
     const added = ids(o.added);
     const keptDishes = ids(o.keptDishes);
     const skippedDishes = ids(o.skippedDishes);
+    const cookedDishes = ids(o.cookedDishes);
     const bought = ids(o.bought);
     const unbought = ids(o.unbought);
     const swapsRaw = o.swaps === undefined ? [] : o.swaps;
     const swaps = Array.isArray(swapsRaw) && swapsRaw.length <= MAX_IDS && swapsRaw.every((s) => s && typeof s === "object" && ids([(s as { from?: unknown }).from, (s as { to?: unknown }).to])?.length === 2)
       ? (swapsRaw as { from: string; to: string }[]).map((s) => ({ from: s.from, to: s.to }))
       : null;
-    if (!today.ok || !removed || !added || !keptDishes || !skippedDishes || !bought || !unbought || !swaps) {
+    if (!today.ok || !removed || !added || !keptDishes || !skippedDishes || !cookedDishes || !bought || !unbought || !swaps) {
       return NextResponse.json({ error: "Body must be { today: YYYY-MM-DD, settings?, removed?, added?, swaps?, keptDishes?, skippedDishes?, bought?, unbought? }" }, { status: 400 });
     }
-    const ask: BasketAsk = { settings: parseSettings(o.settings), edits: { removed, added, swaps }, keptDishes, skippedDishes };
+    const ask: BasketAsk = { settings: parseSettings(o.settings), edits: { removed, added, swaps }, keptDishes, skippedDishes, cookedDishes };
 
     let result = await basketFor(patientId, today.value, ask);
     if (!result) return NextResponse.json({ error: "Profile not found" }, { status: 404 });

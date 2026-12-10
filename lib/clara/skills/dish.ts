@@ -34,7 +34,7 @@ import type { ClaraContext, Skill, ToolResult } from "../types";
 import { MEAL_TYPES, type DishMealType, OCCASIONS, type DishAsk, type StartingPicture, parseStartingPicture, type GenerateOptions, type JudgedDish, type CandidateTrace, type DishDeps, capitalize } from "./dish/types";
 import { stepStatesAmount } from "./dish/step-amount";
 import { claimableSummary } from "./dish/levels";
-import type { BuiltDish } from "./dish/card";
+import { buildDish, type BuiltDish } from "./dish/card";
 import { DISH_BUDGET_MS, pickDish, generateOne } from "./dish/pick";
 import { CANDIDATES, forbiddenWordsForPrompt, dishSystemPrompt } from "./dish/prompt";
 import { personWithout, type BrainRowsLoader, personFor, cached, CACHE_MS, catalogTokens } from "./dish/person";
@@ -557,6 +557,25 @@ function levelsForModel(summary: LevelSummary) {
     little: summary.little,
     aLot: summary.aLot,
   };
+}
+
+/**
+ * One library recipe as the dish card and its steps, for `servings` people: a basket dinner
+ * (lib/clara/basket-dinner-db.ts), which the caller has ALREADY put through the library's rule
+ * filter for this person. No model call and no pick: the recipe is the one they bought for.
+ */
+export async function libraryDishCard(
+  ctx: ClaraContext,
+  r: LibraryRecipe,
+  servings: number,
+  id: string,
+  matchers: Parameters<typeof oilAllowedBy>[0],
+  deps: DishDeps = prismaDeps,
+): Promise<BuiltDish> {
+  const loaded = await deps.loadSummary(ctx.patientId, ctx.today);
+  const picture = await pictureFor(deps, ctx, loaded);
+  const ask: DishAsk = { mealType: "dinner", summary: claimableSummary(loaded), servings, ...(picture ? { picture } : {}) };
+  return buildDish(specifyCookingOil(libraryToFridge(r, "Dinner", servings, id), oilAllowedBy(matchers)), ask, "library");
 }
 
 const invalid = (message: string): ToolResult => ({ ok: false, reason: "INVALID_INPUT", message });

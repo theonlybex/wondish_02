@@ -14,6 +14,8 @@ import { claraSignal } from "./signal";
 import { claraMetric } from "./metric";
 import { detectIntent, mealForLocalMinutes } from "./intent";
 import { buildTodaysPlanText } from "./today-plan";
+import { basketContext, basketDinnerNamedIn, BASKET_TOOL } from "./basket-dinner";
+import { basketSkill } from "./skills/basket";
 import type { ConversationStore, ToolTraceEntry } from "./conversations";
 import type { ClaraRequestOptions } from "./request";
 import type { ClaraEvent } from "./ndjson";
@@ -295,14 +297,18 @@ export async function startClaraAppTurn(
   // The memory fragment points at "the memory block above", so it is always
   // present — with an explicit empty state rather than nothing.
   const memoryBlock = buildMemoryBlock(firstName, memoryRows) || `What you remember about ${firstName}\n(nothing saved yet)`;
-  const skills = deps.skills;
-  const dishOn = skills.some((s) => s.name === "dish");
+  const dishOn = deps.skills.some((s) => s.name === "dish");
+  // The week's basket dinners, when the app sent them (and dishes are on): one more block of
+  // context and one more tool. Without a basket the prompt and the tools are exactly as before.
+  const basket = dishOn ? options.basket : undefined;
+  const skills = basket ? [...deps.skills, basketSkill] : deps.skills;
   // OFF 2026-11 (Clara-first, spec §8.6): with the dish skill on, the context also names the meal for the person's local time, so a dish asked for with no meal named never needs a "which meal?" question. Restore: uncomment this line and delete the lines below it.
   // const extraContext = [todaysPlanText.trim(), memoryBlock].filter((s) => s.length > 0).join("\n\n");
   const extraContext = [
     todaysPlanText.trim(),
     memoryBlock,
     dishOn ? mealForNowLine(firstName, options.tzOffsetMinutes, (deps.now ?? (() => new Date()))()) : "",
+    basket ? basketContext(firstName, basket) : "",
     // A photo turn also tells Clara how to read it (and to ask before logging).
     photo ? photoInstructions(firstName) : "",
     // The turns after a photo no longer have it, but its questions go on.
@@ -322,6 +328,7 @@ export async function startClaraAppTurn(
     disabledSkills: ALL_SKILLS.filter((s) => !activeNames.has(s.name)).map((s) => s.name),
     // A meal logged while a photo's questions run is tied to that photo.
     ...(photoFlow && history.photoId ? { photoId: history.photoId } : {}),
+    ...(basket ? { basket } : {}),
   };
   const system = buildSystemPrompt(firstName, buildFoodMapText(patient), skills, promptToday, "assistant", extraContext);
 
@@ -403,7 +410,10 @@ export async function startClaraAppTurn(
     (history.lastAssistantHadChoices || (typeof newest.content === "string" && /\?\s*$/.test(newest.content)));
   // A photo turn is never routed: what is in the picture is the model's to read.
   // Nor are the turns answering its gram questions.
-  const forceFirst = dishOn && !answeringClara && !photo && !photoFlow ? routeIntent(message, history.messages, skills) : undefined;
+  const routed = dishOn && !answeringClara && !photo && !photoFlow ? routeIntent(message, history.messages, skills) : undefined;
+  // "Cook the beef taco rice": a dish asked for by the name of a basket dinner is that dinner, not a new dish.
+  const named = basket && routed?.tool === "dish_suggest" ? basketDinnerNamedIn(basket, message) : undefined;
+  const forceFirst = named ? { tool: BASKET_TOOL, fill: { name: named.name } } : routed;
   if (forceFirst) {
     const event = { tool: forceFirst.tool, wants: forceFirst.fill?.wants !== undefined };
     // No user content: the tool and whether a wants was read, nothing else.

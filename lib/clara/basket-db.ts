@@ -17,7 +17,7 @@ import { recentDishes, stepStatesAmount } from "./skills/dish";
 import { cached, CACHE_MS, personFor } from "./skills/dish/person";
 import type { ClaraContext } from "./types";
 
-type PoolRecipe = Omit<LibraryRecipe, "ingredients"> & { ingredients: { quantity: number | null; unit: string | null; ingredient: { id: string; name: string; unit: string | null; allergenGroups?: string[] | null } }[] };
+export type PoolRecipe = Omit<LibraryRecipe, "ingredients"> & { ingredients: { quantity: number | null; unit: string | null; ingredient: { id: string; name: string; unit: string | null; allergenGroups?: string[] | null } }[] };
 
 const POOL_SELECT = {
   id: true, name: true, steps: true, calories: true, protein: true, carbs: true, fat: true, fiber: true, sodium: true,
@@ -26,7 +26,7 @@ const POOL_SELECT = {
 } as const;
 
 /** The public dinners, with ingredient ids. Changes only when the library does. */
-const dinnerPool = cached(CACHE_MS, async (): Promise<PoolRecipe[]> => {
+export const dinnerPool = cached(CACHE_MS, async (): Promise<PoolRecipe[]> => {
   const meal = await prisma.mealType.findFirst({ where: { name: { equals: "dinner", mode: "insensitive" } }, select: { id: true } });
   if (!meal) return [];
   return (await prisma.recipe.findMany({ where: { isPublic: true, mealTypeId: meal.id }, select: POOL_SELECT })) as unknown as PoolRecipe[];
@@ -37,6 +37,17 @@ const minutesOf = (r: PoolRecipe): number | null => {
   return m > 0 ? m : null;
 };
 
+/** The recent dishes without the dinners already on this basket (by id and by name). */
+function stillOffered(recent: { recipeIds: ReadonlySet<string>; names: ReadonlySet<string> }, pool: readonly PoolRecipe[], kept: readonly string[]) {
+  if (kept.length === 0) return recent;
+  const keep = new Set(kept);
+  const names = new Set(pool.filter((r) => keep.has(r.id)).map((r) => r.name.trim().toLowerCase()));
+  return {
+    recipeIds: new Set([...recent.recipeIds].filter((id) => !keep.has(id))),
+    names: new Set([...recent.names].filter((n) => !names.has(n))),
+  };
+}
+
 export interface BasketAsk {
   settings: BasketSettings;
   edits: BasketEdits;
@@ -44,6 +55,8 @@ export interface BasketAsk {
   keptDishes: readonly string[];
   /** Dinners they swapped out this week: never offered again. */
   skippedDishes: readonly string[];
+  /** Dinners they cooked this week: they stay on the basket, and what they needed is no longer bought. */
+  cookedDishes?: readonly string[];
 }
 
 /** The basket for one person, and the foods they may mark as bought. null when there is no such patient. */
@@ -74,7 +87,8 @@ export async function basketFor(patientId: string, today: string, ask: BasketAsk
       { mealType: "dinner", servings: settings.people, little, aLot, ...(settings.maxMinutes ? { maxMinutes: settings.maxMinutes } : {}) },
       // The at-home protein rule is for cooking tonight. A shopping list is how a new protein gets home.
       { patient: person.patient, matchers: person.matchers, seed: `${patientId}|${weekStart}|basket|${settings.variety}`, kept, proteinRule: false },
-      recent,
+      // A dinner already on the basket stays when it is logged: "not one of the last week's dishes" is for new picks.
+      stillOffered(recent, pool, ask.keptDishes),
       stepStatesAmount,
     ) as PoolRecipe[];
     const usable = ranked.filter((r) => !r.ingredients.some((ri) => ruledOut(ri.ingredient.name)));
@@ -88,7 +102,13 @@ export async function basketFor(patientId: string, today: string, ask: BasketAsk
   const conversions: ConversionRow[] = ids.length > 0
     ? await prisma.ingredientUnitConversion.findMany({ where: { ingredientId: { in: ids } }, select: { ingredientId: true, unit: true, baseQuantity: true, baseUnit: true, confidence: true } })
     : [];
+  const cooked = new Set(ask.cookedDishes ?? []);
   const dishes: BasketDishIn[] = chosen.map((r) => {
+    // Cooked: nothing more to buy for it.
+    if (cooked.has(r.id)) {
+      const per = r.servings && r.servings > 0 ? r.servings : 1;
+      return { id: r.id, name: r.name.trim(), minutes: minutesOf(r), calories: r.calories !== null ? Math.round(r.calories / per) : null, needs: [] };
+    }
     const per = r.servings && r.servings > 0 ? r.servings : 1;
     const scale = settings.people / per;
     const base = new Map(
