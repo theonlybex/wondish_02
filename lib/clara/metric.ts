@@ -5,7 +5,7 @@
 // one line that starts with "[clara-metric] " and carries a small JSON object,
 // so a log drain or a saved log search can count it: no new service, no new
 // dependency. Never user content: fixed words and numbers only.
-export type ClaraMetricName = "dish_served" | "dish_resized" | "chat_busy" | "meal_logged" | "chat_turn";
+export type ClaraMetricName = "dish_served" | "dish_resized" | "chat_busy" | "meal_logged" | "chat_turn" | "recipe_saved";
 
 type Sink = (name: ClaraMetricName, tags: Record<string, string | number | boolean>) => void;
 const toLog: Sink = (name, tags) => console.info(`[clara-metric] ${JSON.stringify({ m: name, ...tags })}`);

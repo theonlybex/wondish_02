@@ -183,6 +183,7 @@ model Patient {
   claraCapabilityRequests ClaraCapabilityRequest[]
   claraConversations      ClaraConversation[]
   claraMemories           ClaraMemory[]
+  savedRecipes            ClaraSavedRecipe[]
   feedbackReports         FeedbackReport[]
   supplements             Supplement[]
   trackedLevels           TrackedLevel[]
@@ -1452,5 +1453,29 @@ model ClaraMemory {
   conversation   ClaraConversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
   createdAt      DateTime           @default(now())
 
+  @@index([patientId, createdAt])
+}
+
+// A recipe saved from a cooking video the person shared (2026-12-04). The
+// phone reads the post; only the written recipe, the link and the poster's
+// handle are kept. One row per person per post.
+model ClaraSavedRecipe {
+  id          String   @id @default(cuid())
+  patientId   String
+  patient     Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  sourceKey   String   // "instagram:<code>"
+  sourceUrl   String
+  author      String?
+  name        String
+  dishType    String
+  servings    Int?
+  minutes     Int?
+  ingredients Json     // [{ name, amount }]
+  steps       String[]
+  notes       String?
+  writtenBy   String   @default("video") // "video" | "clara" (the video only showed the dish)
+  createdAt   DateTime @default(now())
+
+  @@unique([patientId, sourceKey])
   @@index([patientId, createdAt])
 }
