@@ -195,6 +195,9 @@ model Patient {
   startingPicture Json? // computed at onboarding save: { little: [...], aLot: [...] }
   weightGoal      String? // "lose" | "keep" | "gain" | "none"
   noCondition     Boolean @default(false)
+  // Clara water (lib/water.ts): glasses a day the person aims for. Null = the default of 8.
+  waterGoal       Int?
+  waterDays       WaterDay[]
 
   restaurantPlanExchanges RestaurantPlanExchange[]
   fridgePlanExchanges     FridgePlanExchange[]
@@ -1092,6 +1095,19 @@ model JournalEntry {
   symptoms      JournalSymptom[]
 
   @@index([patientId, date])
+}
+
+// Clara water (lib/water.ts): the glasses of water drunk on one local day.
+// The phone sends the day's count as a whole, so a repeated save is harmless.
+model WaterDay {
+  id        String   @id @default(cuid())
+  patientId String
+  patient   Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  localDate String // "YYYY-MM-DD" local calendar date (MealLog convention)
+  glasses   Int
+  updatedAt DateTime @updatedAt
+
+  @@unique([patientId, localDate])
 }
 
 model JournalMeal {
