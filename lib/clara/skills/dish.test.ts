@@ -1541,3 +1541,14 @@ test("prompt: a day plan's lunch and dinner get different kinds of dish, chosen 
     assert.ok(!p.includes(DAY_PLAN_LUNCH_LINE) && !p.includes(DAY_PLAN_DINNER_LINE));
   }
 });
+
+test("prompt: a place adds one line that leans local and stays a preference; no place, no line", () => {
+  const base = { foodMapText: "MAP", bannedNames: ["peanut"], proteinOptions: [], sodiumLimitMg: 2300 };
+  const local = dishSystemPrompt({ ...base, ask: { mealType: "dinner", summary: NO_LOGS }, place: { city: "Lisbon", country: "Portugal" } });
+  assert.match(local, /- They are in Lisbon, Portugal\./);
+  assert.match(local, /preference only/);
+  // The diet's words still close the prompt, after the place line.
+  assert.ok(local.indexOf("They are in Lisbon") < local.indexOf("FORBIDDEN WORDS"));
+  const plain = dishSystemPrompt({ ...base, ask: { mealType: "dinner", summary: NO_LOGS } });
+  assert.doesNotMatch(plain, /They are in/);
+});

@@ -1125,3 +1125,55 @@ test("basket: asking to cook a basket dinner by name forces basket_dinner, not d
   assert.deepEqual(other.seen[0].toolChoice, { type: "tool", name: "dish_suggest" });
   assert.equal(calls[0][0], "dish_suggest");
 });
+
+// ─── Local dishes (lib/clara/place.ts) ──────────────────────────────────────
+
+const lisbon = { city: "Lisbon", country: "Portugal" };
+const placeTurn = (deps: ChatServiceDeps, isPremium: boolean) =>
+  startClaraAppTurn(deps, { patient, account, isPremium, message: "what should I cook?", options: { ...options, place: lisbon } });
+
+test("place: with a place and the dish skill, Clara is told where they are and the dish skill gets it", async () => {
+  const { skill } = dishSkillStub();
+  const { deps, seen } = setup({ rounds: [{ deltas: ["Ok."] }], extraSkills: [skill] });
+  const res = await placeTurn(deps, false);
+  assert.ok(res.ok);
+  await collect(res.events);
+  assert.match(seen[0].system, /is now: Lisbon, Portugal/);
+});
+
+test("place: without a place, or with the dish skill off, nothing is added", async () => {
+  const { skill } = dishSkillStub();
+  const plain = setup({ rounds: [{ deltas: ["Ok."] }], extraSkills: [skill] });
+  const res = await turn(plain.deps, "what should I cook?");
+  assert.ok(res.ok);
+  await collect(res.events);
+  assert.ok(!plain.seen[0].system.includes("Lisbon"));
+
+  const off = setup({ rounds: [{ deltas: ["Ok."] }] });
+  const res2 = await placeTurn(off.deps, true);
+  assert.ok(res2.ok);
+  await collect(res2.events);
+  assert.ok(!off.seen[0].system.includes("Lisbon"));
+});
+
+test("place: with the Premium gates on, a free member's place is not used and a Premium member's is", async () => {
+  const before = process.env.CLARA_PREMIUM_GATES;
+  process.env.CLARA_PREMIUM_GATES = "1";
+  try {
+    const { skill } = dishSkillStub();
+    const free = setup({ rounds: [{ deltas: ["Ok."] }], extraSkills: [skill] });
+    const res = await placeTurn(free.deps, false);
+    assert.ok(res.ok);
+    await collect(res.events);
+    assert.ok(!free.seen[0].system.includes("Lisbon"));
+
+    const paid = setup({ rounds: [{ deltas: ["Ok."] }], extraSkills: [dishSkillStub().skill] });
+    const res2 = await placeTurn(paid.deps, true);
+    assert.ok(res2.ok);
+    await collect(res2.events);
+    assert.match(paid.seen[0].system, /is now: Lisbon, Portugal/);
+  } finally {
+    if (before === undefined) delete process.env.CLARA_PREMIUM_GATES;
+    else process.env.CLARA_PREMIUM_GATES = before;
+  }
+});

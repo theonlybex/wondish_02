@@ -16,6 +16,8 @@ import { detectIntent, mealForLocalMinutes } from "./intent";
 import { buildTodaysPlanText } from "./today-plan";
 import { basketContext, basketDinnerNamedIn, BASKET_TOOL } from "./basket-dinner";
 import { basketSkill } from "./skills/basket";
+import { placeContext } from "./place";
+import { needsPremium } from "./premium-gate";
 import type { ConversationStore, ToolTraceEntry } from "./conversations";
 import type { ClaraRequestOptions } from "./request";
 import type { ClaraEvent } from "./ndjson";
@@ -302,6 +304,9 @@ export async function startClaraAppTurn(
   // context and one more tool. Without a basket the prompt and the tools are exactly as before.
   const basket = dishOn ? options.basket : undefined;
   const skills = basket ? [...deps.skills, basketSkill] : deps.skills;
+  // Local dishes: where the phone says they are, when it sent that (and dishes are on). Part of
+  // Premium (premium-gate.ts; off until the flag is set): without it the place is simply not used.
+  const place = dishOn && !needsPremium(input.isPremium) ? options.place : undefined;
   // OFF 2026-11 (Clara-first, spec §8.6): with the dish skill on, the context also names the meal for the person's local time, so a dish asked for with no meal named never needs a "which meal?" question. Restore: uncomment this line and delete the lines below it.
   // const extraContext = [todaysPlanText.trim(), memoryBlock].filter((s) => s.length > 0).join("\n\n");
   const extraContext = [
@@ -309,6 +314,7 @@ export async function startClaraAppTurn(
     memoryBlock,
     dishOn ? mealForNowLine(firstName, options.tzOffsetMinutes, (deps.now ?? (() => new Date()))()) : "",
     basket ? basketContext(firstName, basket) : "",
+    place ? placeContext(firstName, place) : "",
     // A photo turn also tells Clara how to read it (and to ask before logging).
     photo ? photoInstructions(firstName) : "",
     // The turns after a photo no longer have it, but its questions go on.
@@ -329,6 +335,7 @@ export async function startClaraAppTurn(
     // A meal logged while a photo's questions run is tied to that photo.
     ...(photoFlow && history.photoId ? { photoId: history.photoId } : {}),
     ...(basket ? { basket } : {}),
+    ...(place ? { place } : {}),
   };
   const system = buildSystemPrompt(firstName, buildFoodMapText(patient), skills, promptToday, "assistant", extraContext);
 

@@ -48,3 +48,10 @@ test("a non-object body is tolerated", () => {
   assert.equal(parseClaraRequestOptions(null).surface, "unknown");
   assert.equal(parseClaraRequestOptions("nonsense").surface, "unknown");
 });
+
+test("place: a well-formed place is picked up, a malformed one is dropped", () => {
+  assert.deepEqual(parseClaraRequestOptions({ surface: "ios", place: { city: "Lisbon", country: "Portugal" } }).place, { city: "Lisbon", country: "Portugal" });
+  assert.equal("place" in parseClaraRequestOptions({ surface: "ios", place: { city: "Lisbon" } }), false);
+  assert.equal("place" in parseClaraRequestOptions({ surface: "ios", place: "Lisbon" }), false);
+  assert.equal("place" in parseClaraRequestOptions({ surface: "ios" }), false);
+});

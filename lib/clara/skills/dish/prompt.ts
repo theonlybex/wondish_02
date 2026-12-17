@@ -2,6 +2,7 @@
  * The generator's system prompt, and the kind of dish chosen for the day.
  * Moved out of lib/clara/skills/dish.ts unchanged; dish.ts re-exports what it exported before.
  */
+import { placeDishLine, type ChatPlace } from "../../place";
 import { bannedNamesForPrompt, evaluateDishAgainstProfile, hasAnyBan, type DerivedBans, type DietMatchers } from "@/lib/diet-match";
 import { DISH_UNITS } from "@/lib/clara/dish-output";
 import { NO_KEPT_FOODS, type KeptFoods } from "@/lib/clara/kept-foods";
@@ -155,6 +156,8 @@ export function dishSystemPrompt(a: {
   brain?: DishBrain;
   /** Who and which day, for today's protein and the rotation. */
   who?: { patientId: string; today: string };
+  /** Where they are, when their phone said (lib/clara/place.ts): the dish leans local. Absent: no such line. */
+  place?: ChatPlace;
 }): string {
   const { ask } = a;
   const brain = a.brain ?? brainFrom({ kept: a.kept ?? NO_KEPT_FOODS });
@@ -415,6 +418,8 @@ export function dishSystemPrompt(a: {
     dayPlanLine,
     recentLine,
     styleLine,
+    // Local dishes. Not for an exchange, which keeps the dish it was.
+    a.place && !ask.swap ? placeDishLine(a.place, meal) : ``,
     // For an exchange the dish's own foods are kept, all of them.
     ask.swap ? atHomeLine.replace(" Use the at-home foods that make a good dish, not all of them at once: one starch (rice, potatoes, pasta or bread) per dish.", "") : atHomeLine,
     basicsLine,

@@ -1,5 +1,6 @@
 import { parseLocalDateStrict } from "@/lib/journal";
 import { parseChatBasket, type ChatBasket } from "./basket-dinner";
+import { parseChatPlace, type ChatPlace } from "./place";
 
 export interface ClaraRequestOptions {
   clientDate?: string;
@@ -7,6 +8,8 @@ export interface ClaraRequestOptions {
   surface: "web" | "ios" | "unknown";
   /** This week's basket dinners from the app's Grocery tab; absent when none was sent or it was malformed. */
   basket?: ChatBasket;
+  /** Where the person is, as their phone named it (city, region, country); absent when not sent or malformed. */
+  place?: ChatPlace;
 }
 
 /**
@@ -35,5 +38,7 @@ export function parseClaraRequestOptions(body: unknown): ClaraRequestOptions {
 
   const basket = parseChatBasket(b.basket);
 
-  return { clientDate, tzOffsetMinutes, surface, ...(basket ? { basket } : {}) };
+  const place = parseChatPlace(b.place);
+
+  return { clientDate, tzOffsetMinutes, surface, ...(basket ? { basket } : {}), ...(place ? { place } : {}) };
 }

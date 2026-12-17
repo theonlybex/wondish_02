@@ -175,6 +175,7 @@ async function generateGated(
           kept: person.kept,
           brain: person.brain,
           who: { patientId: ctx.patientId, today: ctx.today },
+          ...(ctx.place ? { place: ctx.place } : {}),
         }),
         // Structured outputs: the answer always parses (no more malformed or stringified lists).
         output_config: { format: { type: "json_schema", schema: DISH_OUTPUT_SCHEMA as unknown as Record<string, unknown> } },

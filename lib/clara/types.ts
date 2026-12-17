@@ -89,6 +89,11 @@ export interface ClaraContext {
    * Names for the prompt and ids for basket_dinner, which checks each id again before showing anything.
    */
   basket?: { people: number; dinners: { id: string; name: string; cooked: boolean }[] };
+  /**
+   * Where the person is, as the phone named it with this message (lib/clara/place.ts). Set only for a
+   * member whose plan includes local dishes; the dish writer leans toward dishes popular there.
+   */
+  place?: { city?: string; region?: string; country: string };
 }
 
 export interface SkillTool {
