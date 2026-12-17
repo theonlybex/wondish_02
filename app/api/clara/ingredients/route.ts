@@ -4,24 +4,16 @@ import { prisma } from "@/lib/db";
 import { rateLimit } from "@/lib/rate-limit";
 import { buildDietMatchers, derivePatientBans, PATIENT_DIET_INCLUDE } from "@/lib/diet-match";
 import { loadCatalogRows } from "@/lib/clara/kept-foods-db";
-import type { CatalogRow } from "@/lib/clara/kept-foods";
-import { parseSaveBody, planSave } from "@/lib/clara/ingredients-save";
+import { getIngredients, putIngredients, type IngredientsDeps } from "@/lib/clara/ingredients-handlers";
 
-// The Clara app's "at home" and favourite foods.
-// GET -> the catalog the diet allows, grouped, with the person's marks.
-// PUT -> save the marks for the foods shown; anything else they have is left alone.
+// The Clara app's "at home", favourite and Bad foods.
+// GET -> the catalog the diet allows, grouped, with the person's marks, plus the Bad block
+//        (the person's own bans and the locked rules from their profile).
+// PUT -> save the marks for the foods shown, and the person's own bans when `bad` is sent
+//        (no `bad` leaves them alone); anything else they have is left alone.
+// The work itself is in lib/clara/ingredients-handlers.ts (tested there).
 
-const MAX_IDS = 300;
-
-function toGroups(rows: CatalogRow[]) {
-  const groups = new Map<string, { key: string; title: string; items: { id: string; name: string; atHome: boolean; favorite: boolean }[] }>();
-  for (const r of rows) {
-    let g = groups.get(r.groupKey);
-    if (!g) groups.set(r.groupKey, (g = { key: r.groupKey, title: r.groupTitle, items: [] }));
-    g.items.push({ id: r.id, name: r.name, atHome: r.atHome, favorite: r.favorite });
-  }
-  return { groups: [...groups.values()].filter((g) => g.items.length > 0) };
-}
+const deps: IngredientsDeps = { db: prisma, loadCatalogRows };
 
 async function gate() {
   const { userId } = await auth();
@@ -35,13 +27,13 @@ async function gate() {
   if (!patient) return { error: NextResponse.json({ error: "Profile not found" }, { status: 404 }) };
   // Without the diner's own dislikes: this is where a "not for me" is seen and undone.
   const matchers = buildDietMatchers(derivePatientBans(patient, new Date(), { dislikes: false }));
-  return { patientId: patient.id, matchers };
+  return { patientId: patient.id, patient, matchers };
 }
 
 export async function GET() {
   const g = await gate();
   if ("error" in g) return g.error;
-  return NextResponse.json(toGroups(await loadCatalogRows(g.patientId, g.matchers)));
+  return NextResponse.json(await getIngredients(g, deps));
 }
 
 export async function PUT(req: NextRequest) {
@@ -54,41 +46,6 @@ export async function PUT(req: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
-  const body = parseSaveBody(raw);
-  if (!body) return NextResponse.json({ error: "Body must be { atHome: string[], favorites: string[] }" }, { status: 400 });
-  if (body.atHome.length > MAX_IDS || body.favorites.length > MAX_IDS) {
-    return NextResponse.json({ error: `At most ${MAX_IDS} ingredients per list.` }, { status: 422 });
-  }
-
-  const patientId = g.patientId;
-  const visible = new Set((await loadCatalogRows(patientId, g.matchers)).map((r) => r.id));
-  const [pantry, prefs] = await Promise.all([
-    prisma.patientPantryItem.findMany({ where: { patientId }, select: { ingredientId: true } }),
-    prisma.patientIngredientPreference.findMany({ where: { patientId }, select: { ingredientId: true, liked: true } }),
-  ]);
-  const plan = planSave(
-    visible,
-    { pantry: new Set(pantry.map((p) => p.ingredientId)), liked: new Map(prefs.map((p) => [p.ingredientId, p.liked])) },
-    body,
-  );
-
-  await prisma.$transaction([
-    prisma.patientPantryItem.createMany({
-      data: plan.pantryAdd.map((ingredientId) => ({ patientId, ingredientId })),
-      skipDuplicates: true,
-    }),
-    prisma.patientPantryItem.deleteMany({ where: { patientId, ingredientId: { in: plan.pantryRemove } } }),
-    ...plan.likeUpsert.map((ingredientId) =>
-      prisma.patientIngredientPreference.upsert({
-        where: { patientId_ingredientId: { patientId, ingredientId } },
-        create: { patientId, ingredientId, liked: true },
-        update: { liked: true },
-      }),
-    ),
-    prisma.patientIngredientPreference.deleteMany({
-      where: { patientId, ingredientId: { in: plan.likeDelete }, liked: true },
-    }),
-  ]);
-
-  return NextResponse.json(toGroups(await loadCatalogRows(patientId, g.matchers)));
+  const reply = await putIngredients(g, raw, deps);
+  return NextResponse.json(reply.body, { status: reply.status });
 }

@@ -38,6 +38,24 @@ export interface IngredientBanCheck {
   reasonsForMany(items: readonly { name: string; allergenGroups?: readonly string[] }[]): string[][];
 }
 
+// Wondish 03 Big-9 component groups, said the way a person would.
+export const BAN_GROUP_LABEL: Record<string, string> = {
+  "BIG9-COW-MILK": "anything made with milk",
+  "BIG9-CRUSTACEAN": "anything with shellfish",
+  "BIG9-EGG": "anything made with egg",
+  "BIG9-FISH": "anything with fish",
+  "BIG9-PEANUT": "anything with peanut",
+  "BIG9-SESAME": "anything with sesame",
+  "BIG9-SOY": "anything made with soy",
+  "BIG9-TREE-NUT": "anything with tree nuts",
+  "BIG9-WHEAT": "anything made with wheat",
+};
+
+/** What a rule bans, in the words a person would read: group phrases first, then terms. */
+export function ruleEntries(rule: Pick<BanRule, "groups" | "terms">): string[] {
+  return [...rule.groups.map((g) => BAN_GROUP_LABEL[g] ?? g), ...rule.terms];
+}
+
 const EMPTY: PatientDietGraph = { foodAllergies: [], foodToAvoid: [], healthConditions: [], foodPreferences: [], motivations: [] };
 
 function uniq(names: string[]): string[] {

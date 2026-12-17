@@ -8,7 +8,7 @@ import { basketBlockerText, computeBasketReadiness } from "@/lib/basket-readines
 import QuotaError from "@/components/ui/QuotaError";
 import { quotaCta, type QuotaCta } from "@/lib/quota-cta";
 import { buildCuisineChecklists } from "@/lib/cuisine-ingredients";
-import type { BanRule } from "@/lib/ingredient-bans";
+import { ruleEntries, type BanRule } from "@/lib/ingredient-bans";
 import KitchenBasics from "@/components/pantry/KitchenBasics";
 import { displayDishName, formatAmount } from "@/lib/dish-name";
 // Old "What to buy" design (reused the standalone GroceryListView). Replaced
@@ -1095,23 +1095,6 @@ const BAN_KIND_LABEL: Record<BanRule["kind"], string> = {
   trial: "Trigger trial",
   dislike: "Your choice",
 };
-
-// Wondish 03 Big-9 component groups, said the way a person would.
-const BAN_GROUP_LABEL: Record<string, string> = {
-  "BIG9-COW-MILK": "anything made with milk",
-  "BIG9-CRUSTACEAN": "anything with shellfish",
-  "BIG9-EGG": "anything made with egg",
-  "BIG9-FISH": "anything with fish",
-  "BIG9-PEANUT": "anything with peanut",
-  "BIG9-SESAME": "anything with sesame",
-  "BIG9-SOY": "anything made with soy",
-  "BIG9-TREE-NUT": "anything with tree nuts",
-  "BIG9-WHEAT": "anything made with wheat",
-};
-
-function ruleEntries(rule: BanRule): string[] {
-  return [...rule.groups.map((g) => BAN_GROUP_LABEL[g] ?? g), ...rule.terms];
-}
 
 function bannedCount(bans: { rules: BanRule[] }): number {
   return new Set(bans.rules.flatMap((r) => ruleEntries(r).map((t) => t.toLowerCase()))).size;
