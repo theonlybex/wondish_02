@@ -35,6 +35,8 @@ export function validateWaterBody(body: unknown, today: string): WaterValidation
 
   if (typeof b.date !== "string" || !isRealLocalDate(b.date)) return fail("date", "date must be a real YYYY-MM-DD date");
   if (b.date > addDays(today, 1)) return fail("date", "date cannot be in the future");
+  // Nothing older than the days the phone keeps is ever sent.
+  if (b.date < addDays(today, -WATER_DAYS_KEPT)) return fail("date", "date is too long ago");
 
   const goalSent = b.goal !== undefined && b.goal !== null;
   let glasses: number | null = null;
@@ -61,6 +63,15 @@ export function validateWaterBody(body: unknown, today: string): WaterValidation
 export function waterGoal(stored: number | null | undefined): number {
   if (typeof stored !== "number" || !Number.isInteger(stored)) return WATER_DEFAULT_GOAL;
   return Math.min(Math.max(stored, WATER_GOAL_MIN), WATER_GOAL_MAX);
+}
+
+// `today` comes from the phone. It must be a real date within two days of the server's own, or
+// the "not in the future" check above means nothing (found 2026-12-17: `?today=2099-01-01` let
+// any date be written). Two days covers every time zone and a clock that is a little off.
+export function plausibleToday(today: string, now: Date = new Date()): boolean {
+  if (!isRealLocalDate(today)) return false;
+  const server = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-${String(now.getUTCDate()).padStart(2, "0")}`;
+  return today >= addDays(server, -2) && today <= addDays(server, 2);
 }
 
 // The first local date GET sends back for a `today`.

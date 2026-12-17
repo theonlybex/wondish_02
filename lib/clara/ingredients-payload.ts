@@ -41,7 +41,7 @@ export function ingredientsPayload(
   };
 }
 
-const nameKey = (name: string) => name.trim().toLowerCase();
+export const nameKey = (name: string) => name.trim().toLowerCase();
 
 /**
  * One rule per kind + label (the app keys rules by "kind:label"): two trials in one

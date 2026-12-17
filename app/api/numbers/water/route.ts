@@ -9,7 +9,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { rateLimit } from "@/lib/rate-limit";
 import { parseTodayParam } from "@/lib/meal-log";
-import { validateWaterBody, waterGoal, waterWindowStart } from "@/lib/water";
+import { plausibleToday, validateWaterBody, waterGoal, waterWindowStart } from "@/lib/water";
 
 export async function GET(req: NextRequest) {
   const { userId } = await auth();
@@ -57,6 +57,7 @@ export async function PUT(req: NextRequest) {
   }
   const todayParam = parseTodayParam(new URL(req.url).searchParams.get("today"));
   if (!todayParam.ok) return NextResponse.json({ error: todayParam.error }, { status: todayParam.status });
+  if (!plausibleToday(todayParam.value)) return NextResponse.json({ error: "today is not today's date", field: "today" }, { status: 422 });
   const parsed = validateWaterBody(body, todayParam.value);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error, field: parsed.field }, { status: parsed.status });
 

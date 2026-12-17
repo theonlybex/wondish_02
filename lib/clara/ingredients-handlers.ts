@@ -5,7 +5,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import type { DietMatchers, PatientDietGraph } from "@/lib/diet-match";
 import { ingredientBanCheck } from "@/lib/ingredient-bans";
-import { ingredientsPayload, type IngredientsPayload } from "./ingredients-payload";
+import { nameKey, ingredientsPayload, type IngredientsPayload } from "./ingredients-payload";
 import { parseSaveBody, planSave } from "./ingredients-save";
 import type { CatalogRow } from "./kept-foods";
 
@@ -55,8 +55,15 @@ export async function putIngredients(c: IngredientsCaller, raw: unknown, deps: I
   const { db } = deps;
   const patientId = c.patientId;
   // The person's own "not for me" foods stay visible to the save, so they can be moved back.
+  // A catalog food the screen hides because an old dislike has its name (ingredients-payload.ts)
+  // is NOT visible: the phone cannot send its marks, so a save must not read their absence as
+  // "unticked" and clear them (found 2026-12-17).
+  const dislikedIds = new Set(c.patient.ingredientPreferences.map((p) => p.ingredientId));
+  const dislikedNames = new Set(c.patient.ingredientPreferences.map((p) => nameKey(p.ingredient.name)));
   const visible = new Set([
-    ...(await deps.loadCatalogRows(patientId, c.matchers)).map((r) => r.id),
+    ...(await deps.loadCatalogRows(patientId, c.matchers))
+      .filter((r) => dislikedIds.has(r.id) || !dislikedNames.has(nameKey(r.name)))
+      .map((r) => r.id),
     ...c.patient.ingredientPreferences.map((p) => p.ingredientId),
   ]);
   const [pantry, prefs] = await Promise.all([
