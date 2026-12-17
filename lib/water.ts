@@ -14,7 +14,7 @@ export const WATER_DAYS_KEPT = 14;
 const LOCAL_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export type WaterValidation =
-  | { ok: true; date: string; glasses: number; goal: number | null }
+  | { ok: true; date: string; glasses: number | null; goal: number | null }
   | { ok: false; status: 422; error: string; field: "body" | "date" | "glasses" | "goal" };
 
 // A real calendar date: "2026-02-30" rolls into March and does not round-trip.
@@ -23,8 +23,11 @@ function isRealLocalDate(s: string): boolean {
   return addDays(s, 0) === s;
 }
 
-// { date: "YYYY-MM-DD", glasses: 0..30, goal?: 4..16 }. `today` is the phone's
+// { date: "YYYY-MM-DD", glasses?: 0..30, goal?: 4..16 }. `today` is the phone's
 // local date; a day after tomorrow is refused (a time zone ahead is not).
+// `glasses` may be left out when a goal is sent: a change of goal alone must
+// not write a count, or a phone that has not yet read today's glasses would
+// replace them with its own (found 2026-12-17).
 export function validateWaterBody(body: unknown, today: string): WaterValidation {
   const fail = (field: "body" | "date" | "glasses" | "goal", error: string): WaterValidation => ({ ok: false, status: 422, error, field });
   if (typeof body !== "object" || body === null || Array.isArray(body)) return fail("body", "body must be an object");
@@ -33,9 +36,15 @@ export function validateWaterBody(body: unknown, today: string): WaterValidation
   if (typeof b.date !== "string" || !isRealLocalDate(b.date)) return fail("date", "date must be a real YYYY-MM-DD date");
   if (b.date > addDays(today, 1)) return fail("date", "date cannot be in the future");
 
+  const goalSent = b.goal !== undefined && b.goal !== null;
+  let glasses: number | null = null;
   const g = b.glasses;
-  if (typeof g !== "number" || !Number.isInteger(g) || g < 0 || g > WATER_MAX_GLASSES) {
+  if (g === undefined || g === null) {
+    if (!goalSent) return fail("glasses", "glasses is required unless a goal is sent");
+  } else if (typeof g !== "number" || !Number.isInteger(g) || g < 0 || g > WATER_MAX_GLASSES) {
     return fail("glasses", `glasses must be a whole number from 0 to ${WATER_MAX_GLASSES}`);
+  } else {
+    glasses = g;
   }
 
   let goal: number | null = null;
@@ -45,7 +54,7 @@ export function validateWaterBody(body: unknown, today: string): WaterValidation
     }
     goal = b.goal;
   }
-  return { ok: true, date: b.date, glasses: g, goal };
+  return { ok: true, date: b.date, glasses, goal };
 }
 
 // The goal the person sees: their own when it is in range, else the default.

@@ -25,6 +25,7 @@ test("validation: date is a real day, not after tomorrow", () => {
 
 test("validation: glasses is a whole number from 0 to 30", () => {
   for (const g of [undefined, null, "3", NaN, Infinity, 1.5, -1, 31]) {
+    // (undefined and null: refused because no goal is sent with them)
     const r = check({ date: today, glasses: g });
     assert.ok(!r.ok && r.field === "glasses", String(g));
   }
@@ -56,4 +57,13 @@ test("the goal defaults to 8 and stays in range", () => {
 test("the window is 14 days ending today", () => {
   assert.equal(waterWindowStart("2026-12-15"), "2026-12-02");
   assert.equal(waterWindowStart("2027-01-05"), "2026-12-23");
+});
+
+test("validation: a goal may be sent alone, with no glasses, and then no count is written", () => {
+  const r = check({ date: today, goal: 10 });
+  assert.ok(r.ok && r.glasses === null && r.goal === 10);
+  const both = check({ date: today, glasses: 3, goal: 10 });
+  assert.ok(both.ok && both.glasses === 3 && both.goal === 10);
+  const neither = check({ date: today });
+  assert.ok(!neither.ok && neither.field === "glasses");
 });
