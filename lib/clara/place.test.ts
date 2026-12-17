@@ -50,3 +50,22 @@ test("the text, the chat context and the dish line name the place and keep it a 
   assert.match(line, /make this dinner a dish people there commonly cook/);
   assert.match(line, /preference only/);
 });
+
+import { cuisinesFor, parseCountryCode } from "./place";
+
+test("the country code is two letters, upper-cased, and rides along with the place", () => {
+  assert.equal(parseCountryCode("pt"), "PT");
+  assert.equal(parseCountryCode("PT"), "PT");
+  for (const bad of [undefined, null, "", "P", "PRT", "P1", 7, "pt "]) assert.equal(parseCountryCode(bad), undefined, String(bad));
+  assert.deepEqual(parseChatPlace({ country: "Portugal", countryCode: "pt" }), { country: "Portugal", countryCode: "PT" });
+  assert.deepEqual(parseChatPlace({ country: "Portugal", countryCode: "Portugal" }), { country: "Portugal" });
+});
+
+test("a country maps to the library cuisines closest to its cooking; one with none maps to nothing", () => {
+  assert.deepEqual(cuisinesFor("PT"), ["mediterranean"]);
+  assert.deepEqual(cuisinesFor("it"), ["italian", "mediterranean"]);
+  assert.deepEqual(cuisinesFor("US"), ["american"]);
+  assert.deepEqual(cuisinesFor("JP"), ["japanese", "asian"]);
+  assert.deepEqual(cuisinesFor("KZ"), ["eastern european"]);
+  for (const none of ["DE", "GB", "AU", "ZZ", undefined, ""]) assert.deepEqual(cuisinesFor(none), [], String(none));
+});

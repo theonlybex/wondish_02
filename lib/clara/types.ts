@@ -93,7 +93,7 @@ export interface ClaraContext {
    * Where the person is, as the phone named it with this message (lib/clara/place.ts). Set only for a
    * member whose plan includes local dishes; the dish writer leans toward dishes popular there.
    */
-  place?: { city?: string; region?: string; country: string };
+  place?: { city?: string; region?: string; country: string; countryCode?: string };
 }
 
 export interface SkillTool {

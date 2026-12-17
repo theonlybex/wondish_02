@@ -23,7 +23,9 @@ const dish = readFileSync("lib/clara/skills/dish.ts", "utf8");
 test("the route takes the person from sign-in only, is rate limited, and asks for lunch and dinner", () => {
   assert.match(route, /resolveClaraCaller\(\)/);
   assert.match(route, /rateLimit\("clara-meal-suggestions", caller\.userId, 30, 60\)/);
-  assert.match(route, /mealSuggestionNames\(caller\.patient\.id, today\.value, \["lunch", "dinner"\]\)/);
+  assert.match(route, /mealSuggestionNames\(caller\.patient\.id, today\.value, \["lunch", "dinner"\], country\)/);
+  // Local dishes: the country is a two-letter code, and not used for a member who must have Premium.
+  assert.match(route, /needsPremium\(accountHasActivePremium\(caller\.account\.subscriptions\)\) \? undefined : parseCountryCode\(params\.get\("country"\)\)/);
 });
 
 test("the names go through the library's rule filter and skip recent dishes, with no model call", () => {

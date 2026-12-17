@@ -34,6 +34,8 @@ export interface LibraryRecipe {
   cookTime: number | null;
   servings: number | null;
   ingredients: { quantity: number | null; unit: string | null; ingredient: { name: string; allergenGroups?: string[] | null } }[];
+  /** The recipe's cuisine ("Italian"), when the library tags one. */
+  ethnic?: { name: string } | null;
 }
 
 /** What the person has had lately: library recipe ids, and dish names (lowercased) of any source. */
@@ -51,6 +53,8 @@ export interface LibraryAsk {
   aLot: readonly string[];
   /** What they asked to cook ("eggs"). Set → only recipes that match it (matchesRequest). */
   wants?: string;
+  /** Local dishes: the cuisines (lower case) of where they are (place.ts cuisinesFor). A recipe of one comes first. */
+  localCuisines?: readonly string[];
 }
 
 // ─── "does this dish answer what they asked to cook?" ───────────────────────
@@ -188,6 +192,10 @@ export function rankLibrary(
     if (multi) score += 3;
     score += Math.min(2, new Set(kept.atHome.filter((f) => uses(f, names))).size);
     if (kept.favorites.some((f) => uses(f, names))) score += 3;
+    // Local dishes: a recipe of the cuisine of where they are counts like a favourite. Among the
+    // recipes that passed every filter above, so it never brings in one their diet rules out.
+    const cuisine = r.ethnic?.name.trim().toLowerCase();
+    if (cuisine && ask.localCuisines?.includes(cuisine)) score += 3;
     // A recipe NAMED for what they asked comes before one that only contains it (eggs in a muffin).
     if (ask.wants !== undefined && requestNamedIn(ask.wants, r.name)) score += 10;
     scored.push({ r, score, tie: hash(`${person.seed}|${r.id}`) });

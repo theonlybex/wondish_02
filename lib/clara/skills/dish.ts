@@ -8,6 +8,7 @@
 // gateGeneratedDishes), and a dish that fails is dropped — never returned with
 // a warning. The per-serving numbers come from the dish's own amounts
 // (pricedMacros), the same pricing the generator stores.
+import { cuisinesFor } from "../place";
 import Anthropic from "@anthropic-ai/sdk";
 import { prisma } from "@/lib/db";
 import { createAnthropic } from "@/lib/anthropic";
@@ -243,7 +244,7 @@ async function generateGated(
 
 const LIBRARY_SELECT = {
   id: true, name: true, steps: true, calories: true, protein: true, carbs: true, fat: true, fiber: true, sodium: true,
-  prepTime: true, cookTime: true, servings: true,
+  prepTime: true, cookTime: true, servings: true, ethnic: { select: { name: true } },
   ingredients: { select: { quantity: true, unit: true, ingredient: { select: { name: true, allergenGroups: true } } } },
 } as const;
 
@@ -297,7 +298,10 @@ export async function mealSuggestionNames(
   patientId: string,
   today: string,
   meals: readonly DishMealType[],
+  /** Local dishes: the country the phone is in ("PT"). Recipes of its cuisines come first. */
+  countryCode?: string,
 ): Promise<Partial<Record<DishMealType, string>>> {
+  const localCuisines = cuisinesFor(countryCode);
   const ctx = { patientId, today } as ClaraContext;
   // No brain reads: the reminder names a library dish and never uses them.
   const [person, recent] = await Promise.all([personFor(ctx, async () => NO_BRAIN_ROWS), recentFor(ctx)]);
@@ -310,7 +314,7 @@ export async function mealSuggestionNames(
       suggestionName(
         rankLibrary(
           pool,
-          { mealType, little: [], aLot: [] },
+          { mealType, little: [], aLot: [], ...(localCuisines.length > 0 ? { localCuisines } : {}) },
           { patient: person.patient, matchers: person.matchers, seed: `${patientId}|${today}|${mealType}`, kept: person.kept },
           recent,
           stepStatesAmount,
@@ -367,6 +371,8 @@ async function libraryGated(
       little: ask.picture ? ask.picture.little : ask.summary.little,
       aLot: ask.picture ? ask.picture.aLot : ask.summary.aLot,
       ...(ask.wants !== undefined ? { wants: ask.wants } : {}),
+      // Local dishes: a library recipe of the cuisine of where they are comes first.
+      ...(cuisinesFor(ctx.place?.countryCode).length > 0 ? { localCuisines: cuisinesFor(ctx.place?.countryCode) } : {}),
     },
     { patient: person.patient, matchers: person.matchers, seed: `${ctx.patientId}|${ctx.today}|${ask.mealType}`, kept: person.brain.kept },
     recent,

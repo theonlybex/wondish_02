@@ -77,3 +77,17 @@ describe("rankLibrary with kept foods", () => {
     assert.equal(out[0], "Egg Omelette");
   });
 });
+
+it("local dishes: a recipe of the local cuisine comes first, ahead of the seed's order", () => {
+  const plain: LibraryRecipe = { ...recipe("a", "Chicken Rice Bowl", ["chicken breast", "rice"]), ethnic: { name: "American" } };
+  const local: LibraryRecipe = { ...recipe("b", "Grilled Sardines with Peppers", ["sardines", "bell pepper"]), ethnic: { name: "Mediterranean" } };
+  const untagged: LibraryRecipe = { ...recipe("c", "Lentil Soup", ["lentils", "carrots"]), ethnic: null };
+  const three = [plain, local, untagged];
+  for (const seed of ["s1", "s2", "s3", "s4"]) {
+    const ranked = rankLibrary(three, { ...ask, localCuisines: ["mediterranean"] }, { patient, matchers: noBans, seed }, recent, never).map((r) => r.name);
+    assert.equal(ranked[0], "Grilled Sardines with Peppers", seed);
+    assert.equal(ranked.length, 3);
+  }
+  // No place: the order is the seed's, as before, and nothing is dropped.
+  assert.equal(rankLibrary(three, ask, { patient, matchers: noBans, seed: "s1" }, recent, never).length, 3);
+});

@@ -8,6 +8,8 @@ export interface ChatPlace {
   city?: string;
   region?: string;
   country: string;
+  /** ISO 3166-1 alpha-2, upper case ("PT"). The country NAME comes in the phone's language; this does not. */
+  countryCode?: string;
 }
 
 const MAX_PART = 60;
@@ -37,7 +39,50 @@ export function parseChatPlace(raw: unknown): ChatPlace | undefined {
   if (!country) return undefined;
   const city = cleanPart(o.city);
   const region = cleanPart(o.region);
-  return { ...(city ? { city } : {}), ...(region && region !== city ? { region } : {}), country };
+  const countryCode = parseCountryCode(o.countryCode);
+  return { ...(city ? { city } : {}), ...(region && region !== city ? { region } : {}), country, ...(countryCode ? { countryCode } : {}) };
+}
+
+/** "pt" / "PT" → "PT"; anything else → undefined. */
+export function parseCountryCode(raw: unknown): string | undefined {
+  return typeof raw === "string" && /^[A-Za-z]{2}$/.test(raw) ? raw.toUpperCase() : undefined;
+}
+
+// ─── The recipe library's cuisines, by country ──────────────────────────────
+// The library tags a recipe with one cuisine (the Ethnic table: American, Mediterranean, Italian,
+// Indian, French, Chinese, Mexican, Middle Eastern, Thai, Japanese, Asian, Korean, African,
+// Eastern European, Caribbean, South American). A country maps to the cuisines its home cooking
+// is closest to. A country with no close cuisine in the library (Germany, the UK, Australia) is
+// left out on purpose: no preference is better than a wrong one.
+const CUISINES: Readonly<Record<string, readonly string[]>> = (() => {
+  const groups: [string, readonly string[]][] = [
+    ["US CA", ["american"]],
+    ["MX", ["mexican"]],
+    ["GT SV HN NI CR PA", ["mexican", "south american"]],
+    ["BR AR CL CO PE VE EC BO UY PY", ["south american"]],
+    ["JM CU DO HT TT BS BB PR", ["caribbean"]],
+    ["IT SM VA", ["italian", "mediterranean"]],
+    ["FR MC", ["french", "mediterranean"]],
+    ["ES PT GR CY MT HR ME AL", ["mediterranean"]],
+    ["TR LB IL PS EG MA DZ TN LY", ["middle eastern", "mediterranean"]],
+    ["SA AE QA KW BH OM JO SY IQ IR YE", ["middle eastern"]],
+    ["IN PK BD LK NP", ["indian"]],
+    ["CN HK TW MO", ["chinese", "asian"]],
+    ["JP", ["japanese", "asian"]],
+    ["KR", ["korean", "asian"]],
+    ["TH", ["thai", "asian"]],
+    ["VN MY SG ID PH KH LA MM", ["asian", "thai", "chinese"]],
+    ["PL CZ SK HU RO BG UA BY RU RS BA MK MD LT LV EE GE AM AZ KZ UZ KG", ["eastern european"]],
+    ["NG GH KE ET ZA SN TZ UG CM CI RW ZM ZW AO MZ", ["african"]],
+  ];
+  const out: Record<string, readonly string[]> = {};
+  for (const [codes, cuisines] of groups) for (const c of codes.split(" ")) out[c] = cuisines;
+  return out;
+})();
+
+/** The library cuisines (lower case) closest to a country's home cooking; empty when there is none. */
+export function cuisinesFor(countryCode: string | undefined): readonly string[] {
+  return (countryCode && CUISINES[countryCode.toUpperCase()]) || [];
 }
 
 /** "Lisbon, Portugal" / "Austin, Texas, United States" / "Portugal". */
