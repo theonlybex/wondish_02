@@ -70,3 +70,32 @@ test("parseSaveBody accepts the shape and rejects the rest", () => {
   assert.equal(parseSaveBody({ atHome: [], favorites: [], bad: "a" }), null);
   assert.equal("bad" in parseSaveBody({ atHome: [], favorites: [] })!, false);
 });
+
+// Found 2026-12-17: the phone sent its whole Bad list, so a ban made on the website meanwhile was lifted.
+test("with badWas, a ban the phone never saw stands, and its stale heart or tick does nothing", () => {
+  const seen = new Set([...visible, "kale", "liver"]);
+  const cur = {
+    pantry: new Set<string>(),
+    liked: new Map<string, boolean>([["kale", false], ["liver", false]]),
+  };
+  // The phone's list was [kale]; liver was banned on the website since. The person adds spinach.
+  const plan = planSave(seen, cur, { atHome: ["liver"], favorites: ["liver"], bad: ["kale", "spinach"], badWas: ["kale"] });
+  assert.deepEqual(plan.badUpsert, ["spinach"]);
+  assert.deepEqual(plan.badDelete, []);
+  assert.ok(!plan.likeUpsert.includes("liver"));
+  assert.ok(!plan.pantryAdd.includes("liver"));
+});
+
+test("with badWas, a ban the person took off is lifted", () => {
+  const seen = new Set([...visible, "kale", "liver"]);
+  const cur = { pantry: new Set<string>(), liked: new Map<string, boolean>([["kale", false], ["liver", false]]) };
+  const plan = planSave(seen, cur, { atHome: [], favorites: [], bad: ["liver"], badWas: ["kale", "liver"] });
+  assert.deepEqual(plan.badDelete, ["kale"]);
+  assert.deepEqual(plan.badUpsert, []);
+});
+
+test("badWas is optional, a list of strings when sent, and ignored without bad", () => {
+  assert.deepEqual(parseSaveBody({ atHome: [], favorites: [], bad: ["a"], badWas: ["b"] }), { atHome: [], favorites: [], bad: ["a"], badWas: ["b"] });
+  assert.equal(parseSaveBody({ atHome: [], favorites: [], bad: ["a"], badWas: "b" }), null);
+  assert.equal("badWas" in parseSaveBody({ atHome: [], favorites: [], badWas: ["b"] })!, false);
+});

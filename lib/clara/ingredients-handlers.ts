@@ -48,7 +48,7 @@ export async function getIngredients(c: IngredientsCaller, deps: IngredientsDeps
 export async function putIngredients(c: IngredientsCaller, raw: unknown, deps: IngredientsDeps): Promise<Reply> {
   const body = parseSaveBody(raw);
   if (!body) return { status: 400, body: { error: "Body must be { atHome: string[], favorites: string[], bad?: string[] }" } };
-  if (body.atHome.length > MAX_IDS || body.favorites.length > MAX_IDS || (body.bad?.length ?? 0) > MAX_IDS) {
+  if (body.atHome.length > MAX_IDS || body.favorites.length > MAX_IDS || (body.bad?.length ?? 0) > MAX_IDS || (body.badWas?.length ?? 0) > MAX_IDS) {
     return { status: 422, body: { error: `At most ${MAX_IDS} ingredients per list.` } };
   }
 
