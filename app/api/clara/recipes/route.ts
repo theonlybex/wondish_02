@@ -10,12 +10,25 @@ import { PROFILE_INCOMPLETE_ERROR } from "@/lib/clara/chat-service";
 import { accountHasActivePremium } from "@/lib/auth";
 import { needsPremium, PREMIUM_REQUIRED } from "@/lib/clara/premium-gate";
 import { claraMetric } from "@/lib/clara/metric";
-import { RECIPE_DISH_TYPES, extractRecipe, parseSaveRecipeBody, recipeView, type ExtractedRecipe } from "@/lib/clara/saved-recipes";
+import {
+  RECIPE_DISH_TYPES,
+  extractDescribedRecipe,
+  extractRecipe,
+  ownSourceKey,
+  parseDescribedBody,
+  parseSaveRecipeBody,
+  recipeView,
+  type ExtractedRecipe,
+  type SaveRecipeBody,
+} from "@/lib/clara/saved-recipes";
 
 // Recipes saved from cooking videos (2026-12-04).
 // POST /api/clara/recipes  { url, caption?, transcript?, author?, frames? }
 //   The phone read the post; this turns what it read into a recipe and keeps it.
-//   This server never fetches anything from Instagram.
+//   This server never fetches anything from Instagram or TikTok.
+// POST /api/clara/recipes  { description }   (2026-12-18)
+//   No link: the person describes a dish of their own and Clara writes it up.
+//   Same guards, same 20 a day, same table; stored with no link, writtenBy "you".
 // GET  /api/clara/recipes  -> { recipes, dishTypes }, newest first.
 export const maxDuration = 60;
 
@@ -37,24 +50,39 @@ export async function POST(req: NextRequest) {
     } catch {
       return NextResponse.json({ error: "Invalid body" }, { status: 400 });
     }
-    const body = parseSaveRecipeBody(raw);
-    if (!body.ok) {
-      return NextResponse.json({ error: body.error, ...(body.code ? { code: body.code } : {}) }, { status: body.status });
+    // A body with a link is a video; one without is a dish the person describes.
+    const hasLink = typeof raw === "object" && raw !== null && typeof (raw as Record<string, unknown>).url === "string";
+    let video: SaveRecipeBody | null = null;
+    let described: string | null = null;
+    if (hasLink || typeof raw !== "object" || raw === null || typeof (raw as Record<string, unknown>).description !== "string") {
+      const body = parseSaveRecipeBody(raw);
+      if (!body.ok) {
+        return NextResponse.json({ error: body.error, ...(body.code ? { code: body.code } : {}) }, { status: body.status });
+      }
+      video = body.value;
+    } else {
+      const body = parseDescribedBody(raw);
+      if (!body.ok) {
+        return NextResponse.json({ error: body.error, ...(body.code ? { code: body.code } : {}) }, { status: body.status });
+      }
+      described = body.description;
     }
 
     if (!caller.patient) {
       return NextResponse.json({ error: PROFILE_INCOMPLETE_ERROR, code: "PROFILE_INCOMPLETE" }, { status: 409 });
     }
-    // Saving a recipe from a video is part of Premium (lib/clara/premium-gate.ts; off until the flag is set).
+    // Saving a recipe, from a video or described, is part of Premium (lib/clara/premium-gate.ts; off until the flag is set).
     if (needsPremium(accountHasActivePremium(caller.account.subscriptions))) return NextResponse.json(PREMIUM_REQUIRED, { status: 402 });
     const patientId = caller.patient.id;
     // The caller's patient is loaded with the diet graph (PATIENT_DIET_INCLUDE
     // inside PATIENT_FOOD_MAP_INCLUDE), so the warnings need no second query.
     const matchers = buildDietMatchers(derivePatientBans(caller.patient));
-    const { link, author } = body.value;
-    const where = { patientId_sourceKey: { patientId, sourceKey: link.key } };
+    const source = video
+      ? { sourceKey: video.link.key, sourceUrl: video.link.url, author: video.author }
+      : { sourceKey: ownSourceKey(described ?? ""), sourceUrl: "", author: null };
+    const where = { patientId_sourceKey: { patientId, sourceKey: source.sourceKey } };
 
-    // This post is already saved: the same recipe, no second model call.
+    // This post, or this very description, is already saved: the same recipe, no second model call.
     const existing = await prisma.claraSavedRecipe.findUnique({ where });
     if (existing) return NextResponse.json({ recipe: recipeView(existing, matchers), created: false });
 
@@ -69,7 +97,7 @@ export async function POST(req: NextRequest) {
 
     let recipe: ExtractedRecipe | null;
     try {
-      recipe = await extractRecipe(anthropic, body.value);
+      recipe = video ? await extractRecipe(anthropic, video) : await extractDescribedRecipe(anthropic, described ?? "");
     } catch (err) {
       const busy = claraBusyStatus(err);
       // Always 503 here: the app reads a 429 from this route as a limit on the person.
@@ -78,7 +106,8 @@ export async function POST(req: NextRequest) {
     }
     if (!recipe) return NextResponse.json({ error: "Clara could not read that" }, { status: 502 });
     if (!recipe.isRecipe) {
-      return NextResponse.json({ error: "That video does not seem to have a recipe", code: "NOT_A_RECIPE" }, { status: 422 });
+      const error = video ? "That video does not seem to have a recipe" : "That does not seem to be about a dish";
+      return NextResponse.json({ error, code: "NOT_A_RECIPE" }, { status: 422 });
     }
 
     let row;
@@ -86,9 +115,9 @@ export async function POST(req: NextRequest) {
       row = await prisma.claraSavedRecipe.create({
         data: {
           patientId,
-          sourceKey: link.key,
-          sourceUrl: link.url,
-          author,
+          sourceKey: source.sourceKey,
+          sourceUrl: source.sourceUrl,
+          author: source.author,
           name: recipe.name,
           dishType: recipe.dishType,
           servings: recipe.servings,
@@ -109,9 +138,9 @@ export async function POST(req: NextRequest) {
     claraMetric("recipe_saved", {
       dishType: recipe.dishType,
       writtenBy: recipe.writtenBy,
-      frames: body.value.frames.length,
-      transcript: body.value.transcript.length > 0,
-      caption: body.value.caption.length > 0,
+      frames: video?.frames.length ?? 0,
+      transcript: (video?.transcript.length ?? 0) > 0,
+      caption: (video?.caption.length ?? 0) > 0,
     });
     return NextResponse.json({ recipe: recipeView(row, matchers), created: true });
   } catch (err) {
