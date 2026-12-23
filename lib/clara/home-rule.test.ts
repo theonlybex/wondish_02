@@ -151,7 +151,7 @@ test("every seasoning the prompt allows is open with nothing at home", () => {
     // spices
     "coriander", "ground coriander", "garam masala", "cardamom", "cloves", "ground cloves", "allspice", "chili flakes", "red chilli flakes",
     "white pepper", "cumin seeds", "turmeric", "nutmeg", "bay leaf", "mustard seeds", "five spice", "Chinese five-spice powder", "za'atar",
-    "sumac", "sweet paprika", "dried oregano", "cinnamon stick",
+    "sumac", "sweet paprika", "dried oregano", "dried chili flakes", "cinnamon stick",
     // sauces and condiments
     "fish sauce", "oyster sauce", "hoisin", "hoisin sauce", "Worcestershire", "Worcestershire sauce", "hot sauce", "tahini", "tamari", "teriyaki",
     "teriyaki sauce", "salsa", "mayo", "miso", "white miso paste", "harissa", "gochujang", "sambal", "sambal oelek", "barbecue sauce", "BBQ sauce",
@@ -180,4 +180,52 @@ test("a basic they lack stays closed though the seasonings list it, under its ot
   assert.deepEqual(without("cinnamon", ["cinnamon stick"]), ["cinnamon stick"]);
   assert.deepEqual(without("italian-seasoning", ["Italian herbs"]), ["Italian herbs"]);
   assert.deepEqual(without("vegetable-oil", ["rapeseed oil"]), ["rapeseed oil"]);
+});
+
+// ─── ordinary wordings of a food that is at home (final review, 2026-12) ────
+
+test("preparation, cooking state, harmless words and other names still mean the plain food", () => {
+  const matched: [string, string][] = [
+    // Preparation, mostly after a comma
+    ["Large eggs", "eggs, beaten"], ["Canned tuna", "canned tuna, drained"], ["Canned tuna", "canned tuna in water, drained"],
+    ["Extra-firm tofu", "tofu, cubed"], ["Extra-firm tofu", "extra-firm tofu, pressed and cut into 1-inch cubes"],
+    ["Cherry tomatoes", "cherry tomatoes, halved"], ["Green beans", "green beans, trimmed"], ["Shrimp", "shrimp, peeled and deveined"],
+    ["Black beans", "black beans, drained and rinsed"], ["Boneless chicken breasts", "chicken breasts, cut into strips"],
+    ["Garlic", "garlic, crushed"], ["Carrots", "carrots, finely diced"], ["Ground beef", "ground beef, thawed"],
+    // Cooking state
+    ["Jasmine rice", "steamed rice"], ["Broccoli", "steamed broccoli"], ["Boneless chicken breasts", "grilled chicken breast"],
+    ["Large eggs", "hard-boiled eggs"], ["Large eggs", "soft boiled egg"], ["Large eggs", "poached eggs"], ["Russet potatoes", "mashed potatoes"],
+    ["Russet potatoes", "boiled potatoes"], ["Quinoa", "cooked quinoa"], ["Mushrooms", "sautéed mushrooms"], ["Walnuts", "toasted walnuts"],
+    // Harmless words
+    ["Shredded cheddar", "sharp cheddar"], ["Shredded cheddar", "sharp cheddar cheese"], ["Whole milk", "skim milk"], ["Whole milk", "low-fat milk"],
+    ["Plain Greek yogurt", "nonfat Greek yogurt"], ["Rolled oats", "old-fashioned oats"], ["Rolled oats", "old-fashioned rolled oats"],
+    ["Mushrooms", "button mushrooms"], ["Corn", "corn kernels"], ["Corn", "frozen corn kernels"], ["Cucumbers", "English cucumber"],
+    ["Almonds", "slivered almonds"], ["Penne", "penne pasta"], ["Spaghetti", "spaghetti pasta"], ["Bananas", "ripe banana"], ["Avocados", "firm avocado"],
+    ["Yellow onions", "medium onion, thinly sliced"], ["Kale", "roughly chopped kale"], ["Ground beef", "extra-lean ground beef"],
+    ["Extra-firm tofu", "firm tofu"],
+    // Other names
+    ["Zucchini", "courgettes"], ["Shrimp", "prawns"], ["Shrimp", "raw king prawns"], ["Ground beef", "beef mince"], ["Ground beef", "minced beef"],
+    ["Ground turkey", "turkey mince"], ["Corn", "sweetcorn"], ["Eggplant", "aubergine"], ["Fresh cilantro", "coriander leaves"],
+    ["Fresh cilantro", "fresh coriander"], ["Green onions", "spring onions"], ["Green onions", "scallions, sliced"],
+    ["Garbanzo beans", "chickpeas"], ["Garbanzo beans", "canned chickpeas, drained and rinsed"], ["Arugula", "rocket"], ["Arugula", "rocket leaves"],
+  ];
+  assert.deepEqual(matched.filter(([have, name]) => !homeFoodMatches(have, name)), []);
+});
+test("a food kept, cured or sold another way is still another food", () => {
+  const refused: [string, string][] = [
+    ["Salmon fillets", "smoked salmon"], ["Bell peppers", "roasted red peppers"], ["Bell peppers", "roasted peppers"], ["Cucumbers", "pickled cucumbers"],
+    ["Jasmine rice", "wild rice"], ["Mushrooms", "dried mushrooms"], ["Shrimp", "dried shrimp"], ["Apples", "apples, dried"],
+    ["Cherry tomatoes", "sun-dried tomatoes"], ["Roma tomatoes", "tomatoes, sun-dried"], ["Whole milk", "powdered milk"], ["Whole milk", "dried milk"],
+    ["Lemons", "preserved lemons"], ["Ground beef", "corned beef"], ["Salmon fillets", "canned salmon"], ["Salmon fillets", "salmon, canned"],
+    ["Canned tuna", "fresh tuna"], ["Canned tuna", "tuna fillets"], ["Canned tuna", "tuna steaks"], ["Canned tuna", "seared tuna"], ["Canned tuna", "grilled tuna"],
+    ["Ground beef", "beef, cubed"], ["Ground beef", "beef cut into strips"], ["Ground chicken", "grilled chicken"], ["Ground chicken", "whole chicken"],
+    ["Corn", "baby corn"], ["Green cabbage", "red cabbage"], ["Wild rice", "rice"], ["Plain Greek yogurt", "frozen yogurt"], ["White beans", "baked beans"], ["Jasmine rice", "fried rice"],
+    ["Garbanzo beans", "roasted chickpeas"], ["Red lentils", "green lentils"], ["Heavy cream", "light cream"], ["Yellow onions", "scallions"],
+    ["Fresh cilantro", "ground coriander"], ["Garbanzo beans", "chickpea flour"], ["Corn", "sweetcorn fritters"], ["Penne", "pasta"],
+  ];
+  assert.deepEqual(refused.filter(([have, name]) => homeFoodMatches(have, name)), []);
+  // Dried herbs, beans and pasta are how the food is sold.
+  for (const [have, name] of [["Fresh thyme", "dried thyme"], ["Black beans", "dried black beans"], ["Red lentils", "dried red lentils"], ["Spaghetti", "dried spaghetti"]]) {
+    assert.equal(homeFoodMatches(have, name), true, name);
+  }
 });

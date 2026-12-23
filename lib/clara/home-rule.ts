@@ -49,6 +49,14 @@ export function openFoods(basics: readonly string[]): string[] {
 
 // Two names for one food: written the second way before anything is compared.
 const SYNONYMS: readonly [RegExp, string][] = [
+  [/\bcourgettes?\b/g, "zucchini"],
+  [/\b(?:king |tiger )?prawns?\b/g, "shrimp"],
+  [/\b(beef|pork|lamb|veal|turkey|chicken) mince\b/g, "ground $1"],
+  [/\bsweet ?corn\b/g, "corn"],
+  [/\baubergines?\b/g, "eggplant"],
+  [/\b(?:coriander lea(?:f|ves)|fresh coriander(?! seed))\b/g, "cilantro"],
+  [/\bchick ?peas?\b/g, "garbanzo beans"],
+  [/\brocket\b/g, "arugula"],
   [/\b(?:red )?chill?[ie] flakes\b/g, "red pepper flakes"],
   [/\b(cumin|coriander) seeds?\b/g, "$1"],
   [/\bcinnamon sticks?\b/g, "cinnamon"],
@@ -58,7 +66,15 @@ const SYNONYMS: readonly [RegExp, string][] = [
 ];
 
 // Words that say nothing new about this one food, though they do about others.
+const LOW_FAT = ["skim", "skimmed", "semi", "fat", "nonfat", "full", "reduced", "free"];
 const SAME_FOOD: Record<string, readonly string[]> = {
+  almond: ["slivered"],
+  cheddar: ["sharp", "mild", "mature"],
+  cucumber: ["english", "persian"],
+  milk: [...LOW_FAT, "light"],
+  mushroom: ["button"],
+  oat: ["old", "fashioned"],
+  yogurt: LOW_FAT,
   flake: ["crushed", "hot"],
   garlic: ["crushed", "pressed", "granulated"],
   paprika: ["sweet", "hot", "hungarian"],
@@ -75,13 +91,20 @@ const DROPPED = new Set([
   "ripe", "extra", "virgin", "unsalted", "low", "sodium", "organic", "roma", "cherry", "yellow", "red",
   "white", "green", "jasmine", "basmati", "yukon", "gold", "russet", "clove", "leaf", "floret",
   "for", "garnish", "serving", "to", "taste", "optional", "of", "and", "the", "a",
+  // Done to the food in the kitchen. Not "smoked", "roasted", "baked", "fried" or "pickled": those name other foods.
+  "beaten", "whisked", "cubed", "halved", "quartered", "trimmed", "drained", "rinsed", "washed", "deveined", "seeded",
+  "deseeded", "cored", "pitted", "stemmed", "torn", "julienned", "thawed", "defrosted", "coarsely", "lightly",
+  "steamed", "grilled", "boiled", "poached", "sauteed", "mashed",
 ]);
+
+// Only after a comma are these what the cook does: "tofu, pressed".
+const DONE_AFTER_COMMA = /\b(?:crushed|pressed|flaked|packed|separated|divided|softened|warmed|cooled|chilled|squeezed|(?:patted )?dry)\b/g;
 
 // Extra words an ingredient may carry and still be the food at home. Any other
 // extra word ("powdered", "preserved", "wild") is taken to make it another food.
 const HARMLESS = new Set([
   "all", "purpose", "kosher", "table", "plain", "lean", "salted", "melted", "softened", "toasted",
-  "cooking", "tap", "boiling", "warm", "cold",
+  "cooking", "tap", "boiling", "warm", "cold", "firm",
 ]);
 
 // "pepper" is the spice only when nothing but these words surrounds it. A cut, a size, a colour or a
@@ -111,16 +134,42 @@ function writtenAsSpice(words: string[], counted: boolean): boolean {
 const CHANGES_THE_FOOD = new Set([
   "coconut", "almond", "oat", "soy", "peanut", "cashew", "apple", "goat", "condensed", "evaporated", "ice",
   "bell", "sweet", "black", "rice", "cauliflower", "corn", "tomato", "chicken", "beef", "pork", "turkey",
-  "vegetable", "fish", "cream", "sour",
+  "vegetable", "fish", "cream", "sour", "wild",
 ]);
 
-// Words dropped everywhere else that do tell one bean, pepper, tomato or onion from another.
+// Words dropped everywhere else that do tell one bean, pepper or tomato from another.
 const TELLS_APART: Record<string, readonly string[]> = {
   bean: ["red", "white", "green", "yellow"],
   pepper: ["red", "white", "green", "yellow", "cherry"],
   tomato: ["red", "white", "green", "yellow", "dried"],
   onion: ["green"],
+  lentil: ["red", "green"],
+  cabbage: ["red", "green"],
+  corn: ["baby"],
+  yogurt: ["frozen"],
 };
+
+// Dried, these are the same food; any other dried food is not the fresh one.
+const SAME_WHEN_DRIED = new Set([
+  "basil", "bay", "chive", "cilantro", "dill", "herb", "marjoram", "mint", "oregano", "parsley", "rosemary", "sage",
+  "tarragon", "thyme", "garlic", "ginger", "onion", "shallot", "turmeric", "mustard", "flake", "seed", "peel", "zest",
+  "bean", "lentil", "spaghetti", "penne",
+]);
+
+// Out of a can and off the fish counter are two foods.
+const SEAFOOD = new Set(["salmon", "tuna", "sardine", "mackerel", "trout", "anchovy", "crab", "clam", "oyster", "mussel", "shrimp"]);
+const CANNED = ["can", "canned", "tinned"];
+const FROM_THE_COUNTER = ["fresh", "raw", "frozen", "fillet", "skinless", "grilled", "poached", "steamed", "boiled", "sauteed", "seared"];
+
+// Ground meat answers "beef", and never beef that is cut, whole or cooked in one piece.
+const MEATS = new Set(["beef", "pork", "lamb", "veal", "turkey", "chicken"]);
+const GROUND = ["ground", "minced"];
+const IN_PIECES = [
+  "cubed", "cube", "diced", "sliced", "slice", "shredded", "halved", "quartered", "trimmed", "piece", "whole", "boneless",
+  "skinless", "fillet", "grilled", "poached", "boiled", "steamed", "sauteed", ...CANNED,
+];
+
+const PASTAS = new Set(["penne", "spaghetti"]);
 
 // Some foods are named by a word that only describes others.
 const ALSO_A_FOOD = new Set(["cherry", "clove"]);
@@ -139,6 +188,22 @@ interface Food {
   spice: boolean;
   /** Something kept in or served with the head ("herring in vinegar"). */
   within: boolean;
+  /** Seafood out of a can, or fresh; a ground meat, or one in pieces. Unsaid when the name does not tell. */
+  form: "canned" | "counter" | "ground" | "pieces" | null;
+}
+
+function formOf(head: string, all: readonly string[]): Food["form"] {
+  const says = (words: readonly string[]) => words.some((w) => all.includes(w));
+  if (SEAFOOD.has(head)) return says(CANNED) ? "canned" : says(FROM_THE_COUNTER) ? "counter" : null;
+  if (MEATS.has(head)) return says(GROUND) ? "ground" : says(IN_PIECES) ? "pieces" : null;
+  return null;
+}
+
+/** Can a food at home in the form `have` be the one asked for as `asked`? */
+function sameForm(have: Food["form"], asked: Food["form"]): boolean {
+  if (have === "canned") return asked !== "counter";
+  if (have === "ground") return asked !== "pieces";
+  return asked !== "canned";
 }
 
 /** The food a name means: its last word (the head) and the words before it. */
@@ -147,6 +212,10 @@ function parse(name: string): Food | null {
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .toLowerCase()
+    .replace(/,[\s\S]*$/, (tail) => (/\bpepper/.test(name.toLowerCase()) ? tail : tail.replace(DONE_AFTER_COMMA, " ")))
+    .replace(/\bcut (?:in|into) [^,]*/g, "cubed ")
+    .replace(/\btuna (?:packed )?in (?:spring )?(?:water|brine|(?:olive |sunflower )?oil)\b/g, "canned tuna")
+    .replace(/\b(?:hard|soft)[- ]boiled\b/g, "boiled")
     .replace(/\b(?:bone[- ]in|skin[- ]on)\b/g, " ")
     .replace(/\b(?:sea salt|hot water)\b/g, (m) => m.split(" ")[1])
     .replace(/[^\p{L}\p{N}]+/gu, " ")
@@ -166,7 +235,11 @@ function parse(name: string): Food | null {
   const before = words[words.length - 2];
   if (
     words.length > 1 &&
-    (last === "fillet" || (last === "cheese" && CHEESES.has(before)) || (last === "pepper" && before === "jalapeno"))
+    (last === "fillet" ||
+      (last === "kernel" && before === "corn") ||
+      (last === "pasta" && PASTAS.has(before)) ||
+      (last === "cheese" && CHEESES.has(before)) ||
+      (last === "pepper" && before === "jalapeno"))
   ) {
     words.pop();
   }
@@ -178,9 +251,10 @@ function parse(name: string): Food | null {
   if (!(head === "pepper" && modifiers.has("bell"))) {
     for (const t of all) if (t !== head && TELLS_APART[head]?.includes(t)) modifiers.add(t);
   }
+  if (all.includes("dried") && !SAME_WHEN_DRIED.has(head)) modifiers.add("dried");
   if (head === "pepper") modifiers.delete("salt"); // "salt and pepper"
   const within = raw.slice(1).some((w) => w === "in" || w === "with");
-  return { head, modifiers, spice: writtenAsSpice(raw, raw.length < split.length), within };
+  return { head, modifiers, spice: writtenAsSpice(raw, raw.length < split.length), within, form: formOf(head, all) };
 }
 
 /** Is `ingredient` the food `have`? `have` may be more specific, `ingredient` may not. */
@@ -188,6 +262,7 @@ export function homeFoodMatches(have: string, ingredient: string): boolean {
   const a = parse(have);
   const b = parse(ingredient);
   if (!a || !b || a.head !== b.head) return false;
+  if (!sameForm(a.form, b.form)) return false;
   if (a.modifiers.size === 0 && ANY_KIND.has(a.head)) return !b.within;
   // A pepper vegetable is never answered by a spice; unnamed, it means a bell pepper.
   if (b.head === "pepper" && !b.spice) {
