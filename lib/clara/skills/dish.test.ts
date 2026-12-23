@@ -1102,7 +1102,7 @@ const ALSO = ". You may also use spices, dried and fresh herbs, sauces, condimen
 // The sentences of the old at-home line that told the model to lean on the list.
 const LEAN = [/Build every dish mainly from what they have at home/, /use the closest at-home food/, /You may add a few common fresh ingredients/, /At home:/];
 // Not about leaning on the list: the judge still holds a dish to one starch.
-const ONE_STARCH = "- Use the at-home foods that make a good dish, not all of them at once: one starch (rice, potatoes, pasta or bread) per dish.";
+const ONE_STARCH = "- Not every food has to be used, and each dish has one starch at most.";
 const MARKED: KeptFoods = { ...SALMON_AND_BEEF, atHome: ["Spinach", "Jasmine rice", 'Odd "food"\nhere'] };
 const MARKED_NAMES = "Salmon fillets, Ground beef, Spinach, Jasmine rice, Odd foodhere";
 
@@ -1221,7 +1221,8 @@ test("prompt: kitchen basics, and every liked food", () => {
   // Nothing at home: no "oil from the at-home list". Fresh seasonings are allowed, not only the basics.
   assert.ok(basics.endsWith(". Common fresh seasonings (lemon, garlic, fresh herbs, pepper) may be used too; list each one you use in ingredients with its amount. Cook with one of these fats."), basics);
   const withHome = withBrain({ kept: { ...NO_KEPT_FOODS, atHome: ["Spinach"] }, matchers });
-  assert.match(withHome, /Cook with one of these fats or with an oil from the at-home list\./);
+  assert.match(withHome, /Cook with one of these fats\./);
+  assert.doesNotMatch(withHome, /at-home list/);
   assert.match(p, /favourite foods; at least one of the dishes should feature one when it suits the meal: Halloumi\./);
 });
 test("prompt: every switch removes its own lines, and no switch removes a safety line", () => {
@@ -1260,7 +1261,7 @@ test("prompt: a rule-on dinner makes the chosen protein the heart of the dish an
   assert.ok(withBrain({ kept: NO_KEPT_FOODS }).includes(SIMPLEST));
 });
 
-test("prompt: level examples name only proteins the dish may use, and say 'at home' only for foods that are", () => {
+test("prompt: level examples name only proteins the dish may use, and never say to prefer what is at home", () => {
   const ask = { ...DINNER, summary: { ...NO_LOGS, little: ["iron", "fibre"] } as unknown as LevelSummary };
   const iron = (p: string) => lineOf(p, "- They have had little iron this week");
   const fibre = (p: string) => lineOf(p, "- They have had little fibre this week");
@@ -1270,17 +1271,17 @@ test("prompt: level examples name only proteins the dish may use, and say 'at ho
   assert.equal(iron(bare), "");
   // Case (a): spinach, rice and eggs at home.
   const a = withBrain({ kept: { ...SALMON_AND_BEEF, atHome: ["Spinach", "Jasmine rice", "Large eggs"] }, rows: SALMON_TODAY }, ask);
-  assert.equal(iron(a), "- They have had little iron this week: include one food rich in it, preferring any they have at home (spinach).");
+  assert.equal(iron(a), "- They have had little iron this week: include one food rich in it (spinach).");
   assert.equal(fibre(a), "");
   assert.doesNotMatch(a, /build every dish around a fibre-rich ingredient/);
   // Lentils at home: kept, and preferred.
   const lentils = withBrain({ kept: { ...SALMON_AND_BEEF, atHome: ["Red lentils"] }, rows: SALMON_TODAY }, ask);
-  assert.equal(fibre(lentils), "- They have had little fibre this week: include a fibre-rich ingredient in every dish, preferring any they have at home (lentils).");
-  assert.equal(iron(lentils), "- They have had little iron this week: include one food rich in it, preferring any they have at home (lentils).");
+  assert.equal(fibre(lentils), "- They have had little fibre this week: include a fibre-rich ingredient in every dish (lentils).");
+  assert.equal(iron(lentils), "- They have had little iron this week: include one food rich in it (lentils).");
   // Marked foods without a rule: every example kept, at-home preference, fibre wording unchanged.
   const noRule = withBrain({ kept: { ...NO_KEPT_FOODS, atHome: ["Spinach", "Rolled oats"] } }, ask);
-  assert.equal(iron(noRule), "- They have had little iron this week: include one food rich in it, preferring any they have at home (spinach).");
-  assert.equal(fibre(noRule), "- They have had little fibre this week: include a fibre-rich ingredient in every dish, preferring any they have at home (oats).");
+  assert.equal(iron(noRule), "- They have had little iron this week: include one food rich in it (spinach).");
+  assert.equal(fibre(noRule), "- They have had little fibre this week: include a fibre-rich ingredient in every dish (oats).");
   // Marked, no rule, no example at home: not said.
   assert.equal(fibre(withBrain({ kept: { ...NO_KEPT_FOODS, atHome: ["Jasmine rice"] } }, ask)), "");
 });
@@ -1296,7 +1297,7 @@ test("prompt: breakfast and snack name only what is at home when the rule is on,
   assert.equal(b, "- This is BREAKFAST: morning food, under 30 minutes in total, built on Large eggs or on cheese, nut butter or nuts. Not a braise, a roast or a rice bowl. Add what the lines below ask for to this; do not replace it.");
   assert.doesNotMatch(b, /yoghurt|beans|tofu/);
   assert.equal(levelText(pb), [
-    "- They have had little iron this week: include one food rich in it, preferring any they have at home (spinach).",
+    "- They have had little iron this week: include one food rich in it (spinach).",
   ].join("\n"));
   // Case (d): only salmon and beef.
   const pd = withBrain({ kept: SALMON_AND_BEEF }, breakfast);
@@ -1317,6 +1318,18 @@ test("prompt: breakfast and snack name only what is at home when the rule is on,
 // beside FORBIDDEN WORDS naming the same foods.
 const bansOf = (allergyNames: string[], exact: string[] = []) =>
   buildDietMatchers({ allergyNames, exactBanned: exact.map((name) => ({ name, source: "preference" as const })) });
+test("prompt: with the rule on, a level line keeps its at-home examples without saying to prefer them", () => {
+  const kept = { ...SALMON_AND_BEEF, atHome: ["Red lentils"] };
+  const ask = { ...DINNER, summary: LITTLE_FIBRE_LOTS_OF_SODIUM };
+  const on = dishSystemPrompt({ ...KEPT_BASE, ask, bannedNames: [], kept });
+  assert.match(on, /include a fibre-rich ingredient in every dish \(lentils\)\./);
+  assert.doesNotMatch(on, /preferring any they have at home/);
+  // Cooking from home off empties the list, so the one prompt left that leans on it is an exchange.
+  const swap = { dish: "Beef and Rice", from: "rice", ingredients: ["60 g rice"], steps: ["Cook."], calories: 500, others: [] };
+  assert.match(dishSystemPrompt({ ...KEPT_BASE, ask: { ...ask, swap }, bannedNames: [], kept }), /preferring any they have at home \(lentils\)/);
+  assert.doesNotMatch(withBrain({ kept, rules: { ...DEFAULT_DISH_RULES, cookFromHome: false } }, ask), /at home \(/);
+});
+
 test("prompt: level examples never name a food the diet bans, with or without foods marked", () => {
   const ask = { ...DINNER, summary: { ...NO_LOGS, little: ["omega3", "iron", "calcium", "fibre"] } as unknown as LevelSummary };
   const line = (p: string, what: string) => p.split("\n").find((l) => l.startsWith(`- They have had little ${what} this week`)) ?? "";
@@ -1557,7 +1570,7 @@ test("prompt: an eggs-only kitchen gets a main on any meat-free protein, and no 
   assert.equal(lineOf(p, "- Build this Dinner on"), "- Build this Dinner on a meat-free protein: Large eggs, which they have at home, or beans, lentils, chickpeas, tofu, Greek yogurt or cottage cheese. Use no meat, fish or seafood: not in an ingredient, the dish name, the description or a step.");
   assert.doesNotMatch(p, /This protein is the heart of the dish/);
   // Level examples keep the meat-free proteins and drop the meat; a meat-free favourite stays, a meat one goes.
-  assert.equal(lineOf(p, "- They have had little iron"), "- They have had little iron this week: include one food rich in it, preferring any they have at home (spinach).");
+  assert.equal(lineOf(p, "- They have had little iron"), "- They have had little iron this week: include one food rich in it (spinach).");
   assert.equal(lineOf(withBrain({ kept: { ...eggsOnly, atHome: ["Large eggs"] } }, ask), "- They have had little iron"), "");
   assert.match(lineOf(p, "- These are their favourite foods"), /Red lentils/);
   assert.doesNotMatch(lineOf(p, "- These are their favourite foods"), /Chicken/);
