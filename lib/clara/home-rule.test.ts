@@ -64,3 +64,39 @@ test("an empty or garbage name", () => {
   assert.equal(homeFoodMatches("", "spinach"), false);
   assert.deepEqual(homeBreak({ ingredients: ["", "  ", "???", "???"], kept, basics }), ["???"]);
 });
+
+test("plural peppers are the vegetable, not the open spice", () => {
+  const vegetables = ["peppers", "cherry peppers", "sliced peppers"];
+  assert.deepEqual(homeBreak({ ingredients: vegetables, kept, basics: ["cayenne pepper", "crushed red pepper"] }), vegetables);
+  assert.deepEqual(homeBreak({ ingredients: ["black pepper", "ground pepper", "pepper"], kept, basics }), []);
+  assert.equal(homeFoodMatches("Bell peppers", "peppers"), true);
+  assert.equal(homeFoodMatches("Bell peppers", "cherry peppers"), false);
+  assert.equal(homeFoodMatches("Jalapeño peppers", "jalapeno peppers"), true);
+});
+test("an extra word on the ingredient makes it another food", () => {
+  const refused: [string, string][] = [
+    ["Whole milk", "chocolate milk"], ["Whole milk", "powdered milk"], ["Jasmine rice", "wild rice"],
+    ["Spinach", "water spinach"], ["Corn", "candy corn"], ["Roma tomatoes", "sun-dried tomatoes"],
+    ["Roma tomatoes", "dried tomatoes"], ["Roma tomatoes", "green tomatoes"], ["Ground beef", "corned beef"],
+    ["Ground beef", "roast beef"], ["Bacon", "canadian bacon"], ["Bread", "banana bread"],
+    ["Large eggs", "quail eggs"], ["Eggs", "quail eggs"], ["Lemons", "preserved lemons"],
+    ["Coconut milk", "milk"],
+  ];
+  for (const [have, ingredient] of refused) assert.equal(homeFoodMatches(have, ingredient), false, `${have} <- ${ingredient}`);
+});
+test("the same food written another way still matches", () => {
+  const matched: [string, string][] = [
+    ["Spinach", "chopped baby spinach"], ["Spinach", "fresh spinach leaves"],
+    ["Boneless chicken breasts", "boneless skinless chicken breast"], ["Boneless chicken breasts", "chicken breast"],
+    ["Jasmine rice", "rice"], ["Jasmine rice", "cooked jasmine rice"], ["Large eggs", "2 eggs"], ["Large eggs", "egg"],
+    ["Whole milk", "milk"], ["Ground beef", "lean ground beef"], ["Garlic", "2 cloves garlic, minced"],
+    ["Yellow onions", "1 onion, diced"], ["Cherries", "cherries"], ["Cloves", "cloves"],
+  ];
+  for (const [have, ingredient] of matched) assert.equal(homeFoodMatches(have, ingredient), true, `${have} <- ${ingredient}`);
+  const open = ["chicken stock", "low-sodium vegetable broth", "extra virgin olive oil", "juice of half a lemon"];
+  assert.deepEqual(homeBreak({ ingredients: open, kept, basics }), []);
+});
+test("open foods do not cover their namesakes", () => {
+  const ingredients = ["shea butter", "cocoa butter", "rose water", "tonic water", "lime leaves"];
+  assert.deepEqual(homeBreak({ ingredients, kept, basics }), ingredients);
+});
