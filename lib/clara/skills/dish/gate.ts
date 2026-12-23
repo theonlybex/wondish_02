@@ -275,7 +275,7 @@ function missingCounter(person: Person): (r: StoredFoods) => number {
 }
 
 /** The kitchen basics they unticked, by every name: not open to them even though the catalog lists them. */
-function lackedBasics(person: Person): string[] {
+export function lackedBasics(person: Person): string[] {
   const missing = new Set(person.patient.missingStaples ?? []);
   return KITCHEN_BASICS.filter((b) => missing.has(b.key)).flatMap((b) => b.names);
 }

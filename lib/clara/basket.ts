@@ -22,6 +22,7 @@ import { formatPurchase, type BaseUnit } from "@/lib/grocery-quantities";
 import type { FullLevelKey } from "@/lib/level-catalogue";
 import { proteinKind } from "./dish-protein";
 import { estimatePrice } from "./basket-prices";
+import type { BasketUnlock } from "./unlocks";
 import { FAMILIES, NO_FOOD_NOTE, SALTY, kindOf, lowLevels, richRows } from "./grocery";
 import type { CatalogRow } from "./kept-foods";
 import type { PictureLevels, SteerRow } from "./level-steer";
@@ -124,6 +125,8 @@ export interface Basket {
   estimate: BasketEstimate;
   /** When over budget: swaps that keep what the food is there for and cost less. */
   savings: BasketSaving[];
+  /** Foods worth buying because they open more dinners (lib/clara/unlocks.ts). Only when they cook from home. */
+  unlocks?: BasketUnlock[];
 }
 
 /** The most nutrients the basket adds a food for by itself. */
