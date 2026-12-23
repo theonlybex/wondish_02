@@ -4,13 +4,14 @@ import { logsSkill } from "./skills/logs";
 import { nutritionSkill } from "./skills/nutrition";
 import { planSkill } from "./skills/plan";
 import { dishSkill } from "./skills/dish";
+import { kitchenSkill } from "./skills/kitchen";
 import { gapSkill } from "./gap";
 
 /**
  * Product skills — subject to CLARA_SKILLS. A skill cycle adds exactly one
  * import and one array entry here; nothing else in the runtime changes.
  */
-export const ALL_SKILLS: Skill[] = [profileSkill, logsSkill, nutritionSkill, planSkill, dishSkill];
+export const ALL_SKILLS: Skill[] = [profileSkill, logsSkill, nutritionSkill, planSkill, dishSkill, kitchenSkill];
 
 /**
  * Web "Clara" chat is narrowed to dish-check + Q&A (2026-09-07): READ-ONLY

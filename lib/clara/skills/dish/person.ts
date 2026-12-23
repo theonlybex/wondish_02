@@ -116,6 +116,10 @@ async function withinMs<T>(ms: number, work: Promise<T>, fallback: T, onTimeout?
 // One load per tool call: dish_plan_today asks for up to three dishes with the
 // same ctx, and the generator and the library both need the person.
 const personMemo = new WeakMap<ClaraContext, Promise<Person | null>>();
+/** After a write that changes who they are: the next load of this ctx reads again. */
+export function forgetPerson(ctx: ClaraContext): void {
+  personMemo.delete(ctx);
+}
 export function personFor(ctx: ClaraContext, loadRows: BrainRowsLoader = loadBrainRows): Promise<Person | null> {
   let p = personMemo.get(ctx);
   if (!p) {

@@ -1,0 +1,144 @@
+// The person's at-home list, changed from chat ("I bought eggs", "we're out of
+// rice"). It writes the same pantry rows the ingredients screen does.
+import { prisma } from "@/lib/db";
+import { singularize } from "@/lib/diet-match";
+import { catalogItemNames } from "@/lib/ingredient-catalog";
+import { NO_BRAIN_ROWS } from "../dish-brain";
+import { homeFoodMatches } from "../home-rule";
+import { pantryWrites } from "../ingredients-handlers";
+import type { CatalogRow } from "../kept-foods";
+import { loadCatalogRows } from "../kept-foods-db";
+import type { ClaraContext, Skill, ToolResult } from "../types";
+import { forgetPerson, personFor } from "./dish/person";
+
+export const KITCHEN_TOOL = "kitchen_update";
+export const MAX_KITCHEN_NAMES = 60;
+
+/** Effects, injected so every path is unit-tested without a database. */
+export interface KitchenDeps {
+  /** The catalog their diet and Bad list allow, with what is at home marked. */
+  rows(ctx: ClaraContext): Promise<CatalogRow[]>;
+  /** Asked only about a food none of those rows is: is it one their diet or Bad list rules out? */
+  banned(ctx: ClaraContext, name: string): Promise<boolean>;
+  write(patientId: string, change: { add: string[]; remove: string[] }): Promise<void>;
+}
+
+/** One food's name however it is typed: any case, one or many. */
+const nameOf = (name: string) => name.toLowerCase().trim().split(/\s+/).map((w) => singularize(w)).join(" ");
+
+const inCatalog = (said: string) => catalogItemNames().some((n) => nameOf(n) === nameOf(said));
+
+// A copy of ctx: the person is memoized per ctx, and the dish skill must not
+// get this one, which was loaded without the brain's reads.
+async function ownPerson(ctx: ClaraContext) {
+  const person = await personFor({ ...ctx }, async () => NO_BRAIN_ROWS);
+  if (!person) throw new Error("no profile");
+  return person;
+}
+
+export const prismaKitchenDeps: KitchenDeps = {
+  rows: async (ctx) => loadCatalogRows(ctx.patientId, (await ownPerson(ctx)).matchers),
+  banned: async (ctx, name) => {
+    const { patient } = await ownPerson(ctx);
+    const bad = patient.ingredientPreferences.map((p) => p.ingredient.name);
+    // A catalog food that no allowed row is was ruled out by their diet or Bad list.
+    return [...bad, ...catalogItemNames()].some((food) => homeFoodMatches(food, name));
+  },
+  write: async (patientId, { add, remove }) => {
+    await prisma.$transaction(pantryWrites(prisma, patientId, add, remove));
+  },
+};
+
+/** Which catalog food each said name means. A food said twice is matched once. */
+export function matchKitchen(names: readonly string[], rows: readonly CatalogRow[]): { matched: { said: string; row: CatalogRow }[]; notFound: string[] } {
+  const matched: { said: string; row: CatalogRow }[] = [];
+  const notFound: string[] = [];
+  const used = new Set<string>();
+  for (const said of names) {
+    // A catalog food said by its own name means that food only: with it ruled
+    // out or not at home, a look-alike ("Yellow onions" for "red onions") is not it.
+    const row = rows.find((r) => nameOf(r.name) === nameOf(said))
+      ?? (inCatalog(said) ? undefined : rows.find((r) => homeFoodMatches(r.name, said)));
+    if (!row) notFound.push(said);
+    else if (!used.has(row.id)) {
+      used.add(row.id);
+      matched.push({ said, row });
+    }
+  }
+  return { matched, notFound };
+}
+
+const NOTE = "Tell them in one short sentence what was added or removed. If notFound or notAllowed has foods, name them and say they could not be added. Do not list the whole kitchen.";
+
+/** The names in one list of the input; null when it is not a list of names. */
+function namesIn(value: unknown): string[] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || !value.every((v) => typeof v === "string")) return null;
+  return value.map((v: string) => v.trim()).filter(Boolean);
+}
+
+export function makeKitchenHandlers(deps: KitchenDeps = prismaKitchenDeps) {
+  const update = async (ctx: ClaraContext, input: Record<string, unknown>): Promise<ToolResult> => {
+    const add = namesIn(input.add);
+    const remove = namesIn(input.remove);
+    if (!add || !remove || add.length + remove.length === 0 || add.length + remove.length > MAX_KITCHEN_NAMES) {
+      return { ok: false, reason: "INVALID_INPUT", message: `add and remove are lists of food names: at least one name, at most ${MAX_KITCHEN_NAMES} in all` };
+    }
+    try {
+      const rows = await deps.rows(ctx);
+      const bought = matchKitchen(add, rows);
+      const gone = matchKitchen(remove, rows.filter((r) => r.atHome));
+      const notFound = [...gone.notFound];
+      const notAllowed: string[] = [];
+      for (const said of bought.notFound) {
+        // A catalog food by its own name that is not among the allowed rows is ruled out.
+        ((inCatalog(said) || (await deps.banned(ctx, said))) ? notAllowed : notFound).push(said);
+      }
+      const added = bought.matched.filter((m) => !m.row.atHome).map((m) => m.row);
+      const removed = gone.matched.map((m) => m.row);
+      if (added.length + removed.length > 0) {
+        await deps.write(ctx.patientId, { add: added.map((r) => r.id), remove: removed.map((r) => r.id) });
+        // A dish asked for later in this turn must see the new kitchen.
+        forgetPerson(ctx);
+      }
+      return {
+        ok: true,
+        data: {
+          added: added.map((r) => r.name),
+          alreadyThere: bought.matched.filter((m) => m.row.atHome).map((m) => m.row.name),
+          removed: removed.map((r) => r.name),
+          notFound,
+          notAllowed,
+          note: NOTE,
+        },
+      };
+    } catch {
+      return { ok: false, reason: "FAILED", message: "I couldn't save that just now." };
+    }
+  };
+
+  return { update };
+}
+
+export const kitchenSkill: Skill = {
+  name: "kitchen",
+  promptFragment: "",
+  tools: [
+    {
+      def: {
+        name: KITCHEN_TOOL,
+        description:
+          "Save what they have at home. Use it when the person says what they have at home, bought, or ran out of. Pass each food as they said it, one food per entry; never guess foods they did not name.",
+        isWrite: true,
+        input_schema: {
+          type: "object",
+          properties: {
+            add: { type: "array", items: { type: "string" }, description: "Foods they have at home or bought." },
+            remove: { type: "array", items: { type: "string" }, description: "Foods they ran out of or no longer have." },
+          },
+        },
+      },
+      handler: makeKitchenHandlers().update,
+    },
+  ],
+};

@@ -41,6 +41,21 @@ export async function getIngredients(c: IngredientsCaller, deps: IngredientsDeps
   );
 }
 
+/** The statements that mark foods at home and take them off; none for an empty list. */
+export function pantryWrites(db: IngredientsDb, patientId: string, add: readonly string[], remove: readonly string[]): Prisma.PrismaPromise<unknown>[] {
+  const writes: Prisma.PrismaPromise<unknown>[] = [];
+  if (add.length) {
+    writes.push(db.patientPantryItem.createMany({
+      data: add.map((ingredientId) => ({ patientId, ingredientId })),
+      skipDuplicates: true,
+    }));
+  }
+  if (remove.length) {
+    writes.push(db.patientPantryItem.deleteMany({ where: { patientId, ingredientId: { in: [...remove] } } }));
+  }
+  return writes;
+}
+
 /**
  * PUT: saves the marks (and, when `bad` is sent, the person's own bans) for the foods
  * shown; anything else they have is left alone. Answers with the whole list, read fresh.
@@ -78,15 +93,7 @@ export async function putIngredients(c: IngredientsCaller, raw: unknown, deps: I
 
   // Only the statements with work to do, so a save without `bad` touches no ban.
   const writes: Prisma.PrismaPromise<unknown>[] = [];
-  if (plan.pantryAdd.length) {
-    writes.push(db.patientPantryItem.createMany({
-      data: plan.pantryAdd.map((ingredientId) => ({ patientId, ingredientId })),
-      skipDuplicates: true,
-    }));
-  }
-  if (plan.pantryRemove.length) {
-    writes.push(db.patientPantryItem.deleteMany({ where: { patientId, ingredientId: { in: plan.pantryRemove } } }));
-  }
+  writes.push(...pantryWrites(db, patientId, plan.pantryAdd, plan.pantryRemove));
   for (const ingredientId of plan.likeUpsert) {
     writes.push(db.patientIngredientPreference.upsert({
       where: { patientId_ingredientId: { patientId, ingredientId } },
