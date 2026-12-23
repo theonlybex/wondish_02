@@ -5,7 +5,7 @@ import { homeProteins, type DishIngredient, type HomeProtein } from "./dish-prot
 import { DEFAULT_DISH_RULES } from "./dish-rules";
 import type { MealType } from "../local-date";
 import {
-  requestedProtein, proteinRuleApplies, proteinRuleBreak, rotationWheel, chooseProtein, fromHomeLine, proteinNeed,
+  requestedProtein, proteinRuleApplies, proteinRuleBreak, rotationWheel, chooseProtein, fromHomeLine, needsLine, proteinNeed,
 } from "./protein-rule";
 
 const g = (name: string, quantity: number, unit = "g") => ({ name, quantity, unit });
@@ -114,4 +114,12 @@ test("proteinNeed: pushed when behind, unknown or building muscle; free when the
   assert.equal(need({ weekWord: "on track", behindToday: true }), "push");
   assert.equal(need({ weekWord: "on track", motivationNames: ["Build muscle"] }), "push");
   assert.equal(need({ weekWord: "little", conditionNames: ["Chronic kidney disease"] }), "hold");
+});
+
+test("needsLine: names what the dish needs, at most six, and null when nothing", () => {
+  assert.deepEqual(needsLine(["Lentils"]), { text: "Needs 1 thing: lentils.", foods: ["Lentils"] });
+  assert.equal(needsLine(["lentils", "spinach"])?.text, "Needs 2 things: lentils, spinach.");
+  assert.equal(needsLine([]), null);
+  const eight = ["a", "b", "c", "d", "e", "f", "g", "h"];
+  assert.deepEqual(needsLine(eight), { text: "Needs 8 things: a, b, c, d, e, f and 2 more.", foods: eight });
 });

@@ -11,6 +11,8 @@ import type { AskSteer } from "@/lib/clara/dish-brain";
 import { builtOn } from "@/lib/clara/dish-protein";
 import { judgeDish, keepWayOfCooking, undercookedPulse } from "@/lib/clara/dish-judge";
 import { fromHomeLine } from "@/lib/clara/protein-rule";
+import { homeBreak, homeRuleOn } from "@/lib/clara/home-rule";
+import { KITCHEN_BASICS } from "@/lib/kitchen-basics";
 import { ruleMinutesFor } from "@/lib/clara/dish-rules";
 import { passesSanity, pricedMacros, repairProse, cooksWithUnlistedFat, toPlausibleDish, unitIsUsable } from "@/lib/clara/recipe-generation";
 import { dishProblem, stepRinsesRawProtein, withoutRawProteinRinse, nameFromCookedForm, clampAddedSalt, clampCookingFat, repairAmount, readableProse, readableDescription } from "@/lib/dish-plausibility";
@@ -218,8 +220,22 @@ export function judgeGated(gated: FridgeRecipe, ask: DishAsk, person: Person, st
     // The foods their own rules rule out.
     ...(person.brain.ruleFoods.length > 0 ? { ruleFoods: person.brain.ruleFoods } : {}),
   });
-  const fromHome = fromHomeLine(ingredients.map((i) => i.name), person.brain.kept, builtOn(ingredients, r.steps));
-  return { recipe: r, verdict, fromHome };
+  const names = ingredients.map((i) => i.name);
+  const built = builtOn(ingredients, r.steps);
+  const fromHome = fromHomeLine(names, person.brain.kept, built);
+  // An exchange keeps the dish they were already cooking, so it is not held to the kitchen.
+  const needs = !ask.swap && homeRuleOn(person.brain.kept, person.brain.rules)
+    ? homeBreak({ ingredients: names, kept: person.brain.kept, basics: person.brain.basics, lacks: lackedBasics(person) })
+    : [];
+  // The protein switches allow some proteins that are not at home: named as needed, not held against the dish.
+  const allowedProtein = built !== null && needs.includes(built.name) && !verdict.reasons.some((x) => x.startsWith("protein:"));
+  return { recipe: r, verdict, fromHome, needs, homeMisses: needs.length - (allowedProtein ? 1 : 0) };
+}
+
+/** The kitchen basics they unticked, by every name: not open to them even though the catalog lists them. */
+function lackedBasics(person: Person): string[] {
+  const missing = new Set(person.patient.missingStaples ?? []);
+  return KITCHEN_BASICS.filter((b) => missing.has(b.key)).flatMap((b) => b.names);
 }
 
 /** The steer for one ask: the protein to build on, the size and the level ceilings. Once per generator or library call. */

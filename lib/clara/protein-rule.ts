@@ -139,6 +139,18 @@ export function chooseProtein(a: {
 
 export interface FromHome { text: string; foods: string[]; proteinNotAtHome?: string }
 
+export interface DishNeeds { text: string; foods: string[] }
+
+const NEEDS_NAMED = 6;
+
+/** The line beside a dish that needs something not at home. `foods` keeps every one, for the shopping list. */
+export function needsLine(needs: readonly string[]): DishNeeds | null {
+  if (needs.length === 0) return null;
+  const named = needs.slice(0, NEEDS_NAMED).map((n) => n.toLowerCase()).join(", ");
+  const more = needs.length > NEEDS_NAMED ? ` and ${needs.length - NEEDS_NAMED} more` : "";
+  return { text: `Needs ${needs.length} ${needs.length === 1 ? "thing" : "things"}: ${named}${more}.`, foods: [...needs] };
+}
+
 /** null when nothing is marked at home (kept.proteinNames and kept.atHome both empty). */
 export function fromHomeLine(ingredientNames: readonly string[], kept: KeptFoods, built: BuiltOn | null): FromHome | null {
   if (kept.proteinNames.length === 0 && kept.atHome.length === 0) return null;

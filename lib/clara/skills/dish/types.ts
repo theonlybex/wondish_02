@@ -89,6 +89,10 @@ export interface GenerateOptions {
 /** A dish that passed the gates, with the judge's verdict and its "from your kitchen" line (null when nothing is marked). */
 export interface JudgedDish {
   recipe: FridgeRecipe; verdict: DishVerdict; fromHome: FromHome | null;
+  /** Its ingredients that are neither at home nor open; [] when cooking from home is off, and for an exchange. */
+  needs: string[];
+  /** How many of `needs` count against the dish: not the protein it is built on when the protein rule allowed it. */
+  homeMisses: number;
   /** Set by the generator: built on the protein chosen for today. Absent from the library and when no protein is chosen. */
   onTodaysProtein?: boolean;
 }

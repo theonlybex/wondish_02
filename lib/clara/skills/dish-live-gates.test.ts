@@ -22,6 +22,7 @@ const CATALOG: { name: string; allergenGroups: string[] }[] = [
   { name: "boneless chicken breasts", allergenGroups: [] },
   { name: "ground beef", allergenGroups: [] },
   { name: "feta", allergenGroups: [] },
+  { name: "eggs", allergenGroups: [] },
 ];
 const ing = (name: string, quantity: number, unit: string) => ({
   quantity, unit, ingredient: { name, allergenGroups: CATALOG.find((c) => c.name === name)?.allergenGroups ?? [] },
@@ -71,6 +72,8 @@ let queries: string[] = [];
 let mealLogArgs: any[] = [];
 /** Patient.claraRules ("How Clara cooks"); null except in the rules tests. */
 let patientRules: unknown = null;
+/** Patient.missingStaples (kitchen basics they unticked); empty except in the needs tests. */
+let missingStaples: string[] = [];
 const fakePrisma = {
   patient: {
     findFirst: async () => ({
@@ -79,6 +82,7 @@ const fakePrisma = {
       foodToAvoid: [], healthConditions: [], foodPreferences: [], motivations: [], triggerTrials: [],
       ingredientPreferences: [], dishPreferences: [], journalEntries: [],
       claraRules: patientRules,
+      missingStaples,
     }),
   },
   ingredient: {
@@ -769,4 +773,72 @@ test("rules: a switch they turned off is off for their dishes; a malformed store
       assert.match(on, /Build this Dinner on Salmon fillets/);
     }
   } finally { pantry = []; patientRules = null; }
+});
+
+// ─── what a dish needs that is not at home ──────────────────────────────────
+
+const KITCHEN = ["boneless chicken breasts", "spinach", "brown rice"];
+const plate = (name: string, main: { name: string; quantity: number; unit: string }, cook: string, extra: { name: string; quantity: number; unit: string }[] = []) => ({
+  name, description: "A pan dish with rice.", prepMinutes: 10, cookMinutes: 25,
+  ingredients: [
+    main, { name: "brown rice", quantity: 60, unit: "g" }, { name: "spinach", quantity: 60, unit: "g" },
+    { name: "garlic", quantity: 1, unit: "clove" }, { name: "cumin", quantity: 0.5, unit: "teaspoon" },
+    { name: "olive oil", quantity: 1, unit: "teaspoon" }, { name: "salt", quantity: 0.125, unit: "teaspoon" }, ...extra,
+  ],
+  steps: [
+    "Simmer the brown rice in water for 25 minutes.",
+    cook,
+    `Stir in the garlic, cumin and spinach${extra.map((e) => ` and ${e.name}`).join("")} and cook for 3 minutes.`,
+    "Season with the salt and serve over the brown rice.",
+  ],
+  perServing: { calories: 480, protein: 40, carbs: 50, fat: 11, fiber: 5 },
+});
+const chickenPlate = (extra: { name: string; quantity: number; unit: string }[] = []) =>
+  plate("Chicken Spinach Rice", { name: "chicken breast", quantity: 140, unit: "g" }, "Heat the olive oil in a pan and cook the chicken breast for 8 minutes on each side.", extra);
+const BROCCOLI = [{ name: "broccoli", quantity: 80, unit: "g" }];
+
+/** Every dish the judge let through, with what it needs. */
+async function needsOf(dishes: unknown[], home: string[], ask: object = {}) {
+  pantry = home;
+  try {
+    const judged: { needs: string[]; homeMisses: number }[] = [];
+    await live(dishes).generate({ ...CTX }, { ...ASK, ...ask }, { accept: () => true, judged: (j) => judged.push(j) });
+    return judged.map((j) => ({ needs: j.needs, homeMisses: j.homeMisses }));
+  } finally {
+    pantry = [];
+  }
+}
+
+test("needs: a dish of what is at home and the open foods needs nothing; broccoli is one miss", async () => {
+  assert.deepEqual(await needsOf([chickenPlate()], KITCHEN), [{ needs: [], homeMisses: 0 }]);
+  assert.deepEqual(await needsOf([chickenPlate(BROCCOLI)], KITCHEN), [{ needs: ["broccoli"], homeMisses: 1 }]);
+});
+
+test("needs: a kitchen basic they unticked is needed", async () => {
+  missingStaples = ["cumin"];
+  try {
+    assert.deepEqual(await needsOf([chickenPlate()], KITCHEN), [{ needs: ["cumin"], homeMisses: 1 }]);
+  } finally {
+    missingStaples = [];
+  }
+});
+
+test("needs: no needs when the rule is off, or nothing is marked", async () => {
+  patientRules = { switches: { cookFromHome: false } };
+  try {
+    assert.deepEqual(await needsOf([chickenPlate(BROCCOLI)], KITCHEN), [{ needs: [], homeMisses: 0 }]);
+  } finally {
+    patientRules = null;
+  }
+  assert.deepEqual(await needsOf([chickenPlate(BROCCOLI)], []), [{ needs: [], homeMisses: 0 }]);
+});
+
+test("needs: a protein the switches allow is named but is not a miss", async () => {
+  const tofu = plate("Tofu Spinach Rice", { name: "tofu", quantity: 180, unit: "g" }, "Heat the olive oil in a pan and cook the tofu for 8 minutes.");
+  assert.deepEqual(await needsOf([tofu], ["eggs", "spinach", "brown rice"]), [{ needs: ["tofu"], homeMisses: 0 }]);
+});
+
+test("needs: an exchange is not judged against the kitchen", async () => {
+  const swap = { dish: "Chicken Rice", from: "kale", ingredients: ["kale"], steps: [], calories: 480, others: [] };
+  assert.deepEqual(await needsOf([chickenPlate(BROCCOLI)], KITCHEN, { swap }), [{ needs: [], homeMisses: 0 }]);
 });

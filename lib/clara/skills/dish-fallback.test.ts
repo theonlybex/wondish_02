@@ -393,7 +393,7 @@ test("wants: no generated dish says the request → a matching library recipe co
 // ─── the ladder (dish brain, "Always answers") ──────────────────────────────
 
 const verdict = (level: "pass" | "relaxed") => ({ level, reasons: level === "pass" ? [] : ["size:too-large"], builtOn: "salmon" });
-const relaxed = (recipe: FridgeRecipe) => ({ recipe, verdict: verdict("relaxed"), fromHome: null });
+const relaxed = (recipe: FridgeRecipe) => ({ recipe, verdict: verdict("relaxed"), fromHome: null, needs: [], homeMisses: 0 });
 const suggest = (over: Partial<DishDeps>, input: object = {}) => makeDishHandlers(deps(over)).suggest(CTX, { mealType: "dinner", ...input }) as Promise<any>;
 
 test("ladder step 2: no full pass → the relaxed dish is served as generated, before any stored recipe", async () => {
@@ -422,7 +422,7 @@ test("ladder with a request: full match → relaxed match → library match", as
 test("fromHome rides on the dish part when the judge gives one, and is absent otherwise", async () => {
   const fromHome = { text: "From your kitchen: Salmon fillets, Spinach.", foods: ["Salmon fillets", "Spinach"] };
   const r = dish("Salmon and Spinach");
-  const j = { recipe: r, verdict: verdict("pass"), fromHome };
+  const j = { recipe: r, verdict: verdict("pass"), fromHome, needs: [], homeMisses: 0 };
   assert.deepEqual(dishOf(await suggest({ generate: async (_c, _a, o) => { o?.judged?.(j); return [r]; } })).fromHome, fromHome);
   assert.deepEqual(dishOf(await suggest({ generate: async () => [], library: async (_c, _a, _s, judged) => { judged?.(j); return [r]; } })).fromHome, fromHome);
   assert.ok(!("fromHome" in dishOf(await suggest({ generate: async () => [dish("Model Stew")] }))));
@@ -430,7 +430,7 @@ test("fromHome rides on the dish part when the judge gives one, and is absent ot
 
 // ─── the deadline never loses a dish already in hand (Task 8 fix round 1) ───
 
-const passed = (recipe: FridgeRecipe, onTodaysProtein?: boolean) => ({ recipe, verdict: verdict("pass"), fromHome: null, ...(onTodaysProtein ? { onTodaysProtein } : {}) });
+const passed = (recipe: FridgeRecipe, onTodaysProtein?: boolean) => ({ recipe, verdict: verdict("pass"), fromHome: null, needs: [], homeMisses: 0, ...(onTodaysProtein ? { onTodaysProtein } : {}) });
 const hangs = (report: (o: any) => void): DishDeps["generate"] => (_c, _a, o) => { report(o); return new Promise(() => {}); };
 
 test("deadline: a full pass reported before the generator hangs past budget + grace is served, generated", async () => {
