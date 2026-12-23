@@ -40,7 +40,7 @@ import { DISH_BUDGET_MS, pickDish, generateOne } from "./dish/pick";
 import { CANDIDATES, forbiddenWordsForPrompt, dishSystemPrompt } from "./dish/prompt";
 import { personWithout, type BrainRowsLoader, personFor, cached, CACHE_MS, catalogTokens } from "./dish/person";
 import { swapHandlersFor } from "./dish/swap";
-import { gateGeneratedDishes, fibreIsPlausible, underTimeRules, gateOne, judgeGated, steerFor } from "./dish/gate";
+import { gateGeneratedDishes, fibreIsPlausible, underTimeRules, gateOne, judgeGated, steerFor, fewestMissingFirst } from "./dish/gate";
 
 // The pieces of this file that have a job of their own live in ./dish/ (split 2026-11, no behaviour change).
 // Everything this file exported before is still exported from here.
@@ -383,7 +383,9 @@ async function libraryGated(
   );
   if (ranked.length === 0) return [];
   const oil = oilAllowedBy(person.matchers);
-  const candidates = ranked.map((r) => specifyCookingOil(libraryToFridge(r, meal, ask.servings ?? 1, `frg_${crypto.randomUUID()}`), oil));
+  // Cooking from home: the recipes they can make are gated first. What they asked for keeps its rank order.
+  const inOrder = ask.wants === undefined ? fewestMissingFirst(ranked, person) : ranked;
+  const candidates = inOrder.map((r) => specifyCookingOil(libraryToFridge(r, meal, ask.servings ?? 1, `frg_${crypto.randomUUID()}`), oil));
   if (signal?.aborted) return [];
   // The same catalog lookup a generated dish gets, for every candidate at once.
   const groupsOf = await ingredientGroupsFromCatalog();
@@ -402,8 +404,9 @@ async function libraryGated(
       if (j.verdict.level !== "fail") out.push(j);
     }
   }
-  // Cooking from home: the recipes with the fewest needs are the ones kept (a stable sort, so rank order otherwise).
-  const kept = out.sort((a, b) => a.homeMisses - b.homeMisses).slice(0, LIBRARY_KEEP);
+  // The judge has the last word on what counts as a need, so the order is settled again on its count (a stable sort).
+  if (ask.wants === undefined) out.sort((a, b) => a.homeMisses - b.homeMisses);
+  const kept = out.slice(0, LIBRARY_KEEP);
   for (const j of kept) judged?.(j);
   return kept.map((j) => j.recipe);
 }

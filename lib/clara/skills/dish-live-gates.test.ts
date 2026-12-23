@@ -61,7 +61,7 @@ const CHICKEN_LIBRARY = [{
   ingredients: [ing("boneless chicken breasts", 140, "g"), ing("brown rice", 60, "g"), ing("spinach", 60, "g"), ing("olive oil", 1, "teaspoon"), ing("salt", 0.125, "teaspoon")],
 }];
 
-// Breakfast: three egg dishes with feta (Mediterranean, so ranked first in Portugal) and, last, one without.
+// Breakfast: 19 egg dishes with feta (Mediterranean, so ranked first in Portugal) and, ranked 20th, one without.
 const eggRecipe = (id: string, name: string, feta: boolean) => ({
   id, name, calories: 260, protein: 17, carbs: 6, fat: 18, fiber: 2, sodium: null, prepTime: 5, cookTime: 6, servings: 1,
   isPublic: true, mealTypeId: "mt-breakfast", ...(feta ? { ethnic: { name: "Mediterranean" } } : {}),
@@ -73,7 +73,8 @@ const eggRecipe = (id: string, name: string, feta: boolean) => ({
   ingredients: [ing("large eggs", 100, "g"), ing("spinach", 60, "g"), ing("olive oil", 1, "teaspoon"), ing("salt", 0.125, "teaspoon"), ...(feta ? [ing("feta", 25, "g")] : [])],
 });
 const EGG_LIBRARY = [
-  eggRecipe("feta-1", "Feta and Spinach Eggs", true), eggRecipe("feta-2", "Spinach Eggs with Feta", true), eggRecipe("feta-3", "Eggs with Feta and Spinach", true),
+  ...["Soft", "Folded", "Skillet", "Morning", "Quick", "Simple", "Warm", "Fluffy", "Country", "Garden", "Village", "Sunday", "Weekday", "Island", "Harbour", "Coastal", "Rustic", "Family", "Classic"]
+    .map((w) => eggRecipe(`feta-${w}`, `${w} Spinach Eggs with Feta`, true)),
   eggRecipe("plain", "Spinach Eggs", false),
 ];
 
@@ -879,17 +880,32 @@ test("needs: with no protein at home the chicken is a miss, unless they let meat
   }
 });
 
-test("library: a recipe that needs nothing is kept before better ranked ones with needs", async () => {
-  const names = async () => (await dish.createLiveDishDeps().library!({ ...CTX, place: { countryCode: "PT" } } as ClaraContext, { ...ASK, mealType: "breakfast" })).map((r) => r.name);
-  // Nothing marked: the rank decides, and the three kept are the ones with feta.
-  const ranked = await names();
+const IN_PORTUGAL = { ...CTX, place: { countryCode: "PT" } } as ClaraContext;
+const breakfastNames = async (ask: object = {}) =>
+  (await dish.createLiveDishDeps().library!({ ...IN_PORTUGAL }, { ...ASK, mealType: "breakfast", ...ask })).map((r) => r.name);
+
+test("library: the one recipe that needs nothing is found and served, though it is ranked 20th", async () => {
+  // Nothing marked: the rank decides, and the three kept are ones with feta.
+  const ranked = await breakfastNames();
   assert.equal(ranked.length, 3);
-  assert.ok(!ranked.includes("Spinach Eggs"), ranked.join(", "));
+  assert.ok(ranked.every((n) => n.endsWith("with Feta")), ranked.join(", "));
   pantry = ["large eggs", "spinach"];
   try {
-    const kept = await names();
-    assert.equal(kept.length, 3);
-    assert.equal(kept[0], "Spinach Eggs");
+    // Then the ones with feta, still in rank order.
+    assert.deepEqual(await breakfastNames(), ["Spinach Eggs", ...ranked.slice(0, 2)]);
+    const res: any = await dish.makeDishHandlers(live([])).suggest({ ...IN_PORTUGAL }, { mealType: "breakfast" });
+    assert.deepEqual([served(res).name, res.data.dish.source, "needs" in served(res)], ["Spinach Eggs", "library", false]);
+  } finally {
+    pantry = [];
+  }
+});
+
+test("library: what they asked for keeps its rank order, whatever the recipes need", async () => {
+  const ranked = await breakfastNames({ wants: "spinach eggs" });
+  assert.ok(ranked.length === 3 && ranked.every((n) => n.endsWith("with Feta")), ranked.join(", "));
+  pantry = ["large eggs", "spinach"];
+  try {
+    assert.deepEqual(await breakfastNames({ wants: "spinach eggs" }), ranked);
   } finally {
     pantry = [];
   }

@@ -224,15 +224,39 @@ export function judgeGated(gated: FridgeRecipe, ask: DishAsk, person: Person, st
   const built = builtOn(ingredients, r.steps);
   const fromHome = fromHomeLine(names, person.brain.kept, built);
   // An exchange keeps the dish they were already cooking, so it is not held to the kitchen.
-  const needs = !ask.swap && homeRuleOn(person.brain.kept, person.brain.rules)
-    ? homeBreak({ ingredients: names, kept: person.brain.kept, basics: person.brain.basics, lacks: lackedBasics(person) })
-    : [];
+  const needs = !ask.swap && homeRuleOn(person.brain.kept, person.brain.rules) ? notAtHome(names, person) : [];
   // The protein switches allow some proteins that are not at home: named as needed, not held against
   // the dish. Where the rule had nothing to say (no protein at home) nothing allowed it, so it counts.
   const proteinAllowed = !person.brain.rules.onlyHomeProteins ||
     (proteinRuleApplies(person.brain.home, ask.wants) && !verdict.reasons.some((x) => x.startsWith("protein:")));
   const allowedProtein = built !== null && needs.includes(built.name) && proteinAllowed;
   return { recipe: r, verdict, fromHome, needs, homeMisses: needs.length - (allowedProtein ? 1 : 0) };
+}
+
+/** The foods among `names` that are neither at this person's home nor open to them. */
+function notAtHome(names: readonly string[], person: Person): string[] {
+  return homeBreak({ ingredients: names, kept: person.brain.kept, basics: person.brain.basics, lacks: lackedBasics(person) });
+}
+
+/**
+ * Stored recipes with the fewest foods missing at home first, rank order otherwise; unchanged when the
+ * home rule is off. Runs before the gates, so a recipe they can make is looked at however low it ranked.
+ */
+export function fewestMissingFirst<R extends { ingredients: readonly { ingredient: { name: string } }[] }>(ranked: R[], person: Person): R[] {
+  if (!homeRuleOn(person.brain.kept, person.brain.rules)) return ranked;
+  // The pool shares most of its foods and a match is slow, so each food is asked about once.
+  const missing = new Map<string, boolean>();
+  const isMissing = (name: string): boolean => {
+    const known = missing.get(name);
+    if (known !== undefined) return known;
+    const answer = notAtHome([name], person).length > 0;
+    missing.set(name, answer);
+    return answer;
+  };
+  return ranked
+    .map((r) => ({ r, misses: new Set(r.ingredients.map((i) => i.ingredient.name).filter(isMissing)).size }))
+    .sort((a, b) => a.misses - b.misses)
+    .map((x) => x.r);
 }
 
 /** The kitchen basics they unticked, by every name: not open to them even though the catalog lists them. */
