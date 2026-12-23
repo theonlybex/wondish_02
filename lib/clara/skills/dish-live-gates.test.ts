@@ -880,6 +880,8 @@ test("needs: a bare word gets an id only when saying it at home would mark one f
   const ids = idsForNeeds(["chicken", "beef", "rice", "eggs", "spinach", "ground beef", "lentils"], catalog);
   assert.deepEqual([...ids], [["rice", "id:Jasmine rice"], ["eggs", "id:Large eggs"], ["spinach", "id:Spinach"], ["ground beef", "id:Ground beef"]]);
   assert.equal(idsForNeeds(["spinach"], []).size, 0);
+  // Chat takes "pasta" for spaghetti, but spaghetti at home would not meet the need.
+  assert.equal(idsForNeeds(["pasta"], catalog).size, 0);
   // Two needs that mean one food both carry its id.
   assert.equal(idsForNeeds(["eggs", "large eggs"], catalog).size, 2);
 });

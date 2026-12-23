@@ -258,3 +258,18 @@ test("tomato sauces and capers are open; tomatoes, tomato paste and pickles are 
   const foods = ["tomatoes", "canned tomatoes", "diced tomatoes", "crushed tomatoes", "tomato paste", "tomato soup", "tomato juice", "sun-dried tomatoes", "pickles", "gherkins"];
   assert.deepEqual(missing(foods), foods);
 });
+
+test("a bare dry means dried, and patted dry does not", () => {
+  const refused: [string, string][] = [
+    ["Mushrooms", "mushrooms, dry"], ["Whole milk", "milk, dry"], ["Shrimp", "shrimp, dry"], ["Large eggs", "eggs, dry"],
+    ["Apples", "apples, dry"], ["Corn", "corn, dry"], ["Salmon fillets", "salmon, dry"], ["Whole milk", "dry milk"],
+  ];
+  assert.deepEqual(refused.filter(([have, name]) => homeFoodMatches(have, name)), []);
+  const matched: [string, string][] = [
+    ["Boneless chicken breasts", "chicken breast, patted dry"], ["Shrimp", "shrimp, peeled and patted dry"], ["Black beans", "black beans, dry"],
+    ["Red lentils", "lentils, dry"], ["Spaghetti", "spaghetti, dry"], ["Jasmine rice", "rice, dry"], ["Quinoa", "quinoa, dry"], ["Rolled oats", "dry oats"],
+  ];
+  assert.deepEqual(matched.filter(([have, name]) => !homeFoodMatches(have, name)), []);
+  // The dried herb they lack stays closed when it is called dry.
+  assert.deepEqual(missing(["dry basil", "fresh basil"], ["basil", "dried basil"]), ["dry basil"]);
+});

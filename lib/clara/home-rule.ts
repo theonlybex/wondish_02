@@ -49,6 +49,7 @@ export function openFoods(basics: readonly string[]): string[] {
 
 // Two names for one food: written the second way before anything is compared.
 const SYNONYMS: readonly [RegExp, string][] = [
+  [/\bdry\b/g, "dried"],
   [/\bcourgettes?\b/g, "zucchini"],
   [/\b(?:king |tiger )?prawns?\b/g, "shrimp"],
   [/\b(beef|pork|lamb|veal|turkey|chicken) mince\b/g, "ground $1"],
@@ -98,7 +99,7 @@ const DROPPED = new Set([
 ]);
 
 // Only after a comma are these what the cook does: "tofu, pressed".
-const DONE_AFTER_COMMA = /\b(?:crushed|pressed|flaked|packed|separated|divided|softened|warmed|cooled|chilled|squeezed|(?:patted )?dry)\b/g;
+const DONE_AFTER_COMMA = /\b(?:crushed|pressed|flaked|packed|separated|divided|softened|warmed|cooled|chilled|squeezed|patted dry)\b/g;
 
 // Extra words an ingredient may carry and still be the food at home. Any other
 // extra word ("powdered", "preserved", "wild") is taken to make it another food.
@@ -153,7 +154,7 @@ const TELLS_APART: Record<string, readonly string[]> = {
 const SAME_WHEN_DRIED = new Set([
   "basil", "bay", "chive", "cilantro", "dill", "herb", "marjoram", "mint", "oregano", "parsley", "rosemary", "sage",
   "tarragon", "thyme", "garlic", "ginger", "onion", "shallot", "turmeric", "mustard", "flake", "seed", "peel", "zest",
-  "bean", "lentil", "spaghetti", "penne",
+  "bean", "lentil", "spaghetti", "penne", "pasta", "rice", "quinoa", "couscous", "barley", "oat",
 ]);
 
 // Out of a can and off the fish counter are two foods.
@@ -295,7 +296,7 @@ export function homeRuleOn(kept: KeptFoods, rules: Pick<DishRules, "cookFromHome
   return rules.cookFromHome && (kept.proteinNames.length > 0 || kept.atHome.length > 0);
 }
 
-const DRY = /\b(dried|ground)\b/i;
+const DRY = /\b(dried|dry|ground)\b/i;
 const FRESH = /\bfresh\b/i;
 
 // Much stricter than homeFoodMatches: unticking one basic must not take away its neighbours

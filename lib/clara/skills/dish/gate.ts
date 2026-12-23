@@ -11,7 +11,7 @@ import type { AskSteer } from "@/lib/clara/dish-brain";
 import { builtOn } from "@/lib/clara/dish-protein";
 import { judgeDish, keepWayOfCooking, undercookedPulse } from "@/lib/clara/dish-judge";
 import { fromHomeLine, proteinRuleApplies } from "@/lib/clara/protein-rule";
-import { homeChecker, homeRuleOn } from "@/lib/clara/home-rule";
+import { homeChecker, homeFoodMatches, homeRuleOn } from "@/lib/clara/home-rule";
 import { KITCHEN_BASICS } from "@/lib/kitchen-basics";
 import { ruleMinutesFor } from "@/lib/clara/dish-rules";
 import { passesSanity, pricedMacros, repairProse, cooksWithUnlistedFat, toPlausibleDish, unitIsUsable } from "@/lib/clara/recipe-generation";
@@ -239,13 +239,14 @@ export function judgeGated(gated: FridgeRecipe, ask: DishAsk, person: Person, st
 /**
  * The catalog id of each need that is one catalog food, decided as when they say the word in chat
  * (matchKitchen): "chicken" could be several foods, so it has none. Each is asked about alone,
- * for a list matches a food only once.
+ * for a list matches a food only once. And only a food that would meet the need once at home:
+ * chat takes "pasta" for spaghetti, the home rule does not.
  */
 export function idsForNeeds(needs: readonly string[], catalog: readonly CatalogFood[]): Map<string, string> {
   const ids = new Map<string, string>();
   for (const name of needs) {
     const [match] = matchKitchen([name], catalog).matched;
-    if (match) ids.set(name, match.row.id);
+    if (match && homeFoodMatches(match.row.name, name)) ids.set(name, match.row.id);
   }
   return ids;
 }
