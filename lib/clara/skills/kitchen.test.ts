@@ -1,12 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { INGREDIENT_CATALOG } from "@/lib/ingredient-catalog";
 import type { CatalogRow } from "../kept-foods";
 import type { ClaraContext } from "../types";
-import { KITCHEN_TOOL, MAX_KITCHEN_NAMES, kitchenSkill, makeKitchenHandlers, matchKitchen, type KitchenDeps } from "./kitchen";
+import { KITCHEN_DEFAULTS, KITCHEN_TOOL, MAX_KITCHEN_NAMES, kitchenSkill, makeKitchenHandlers, matchKitchen, type KitchenDeps } from "./kitchen";
 
 const CTX = { patientId: "p1", accountId: "a1", firstName: "Sam", isPremium: false, today: "2026-12-23", surface: "ios", disabledSkills: [] } as unknown as ClaraContext;
 const row = (name: string, atHome = false): CatalogRow => ({ id: name, name, groupKey: "g", groupTitle: "G", atHome, favorite: false });
 const ROWS = [row("Ground chicken"), row("Spinach"), row("Large eggs"), row("Coconut milk"), row("Whole milk"), row("Yellow onions"), row("Red onions")];
+
+const CATALOG = INGREDIENT_CATALOG.flatMap((c) => c.items).map((name) => row(name));
 
 const kitchen = (rows: CatalogRow[] = ROWS, bad: string[] = []) => {
   const writes: { patientId: string; add: string[]; remove: string[] }[] = [];
@@ -20,15 +23,16 @@ const kitchen = (rows: CatalogRow[] = ROWS, bad: string[] = []) => {
 
 test("what they say they have is marked at home, and what the catalog lacks is said back", async () => {
   const k = kitchen();
-  const r = await k.run({ add: ["chicken", "eggs", "spinach", "capers"] });
+  const r = await k.run({ add: ["ground chicken", "eggs", "spinach", "capers"] });
   assert.equal(r.ok, true);
   assert.deepEqual(r.data, {
     added: ["Ground chicken", "Large eggs", "Spinach"],
     alreadyThere: [],
     removed: [],
+    unclear: [],
     notFound: ["capers"],
     notAllowed: [],
-    note: "Tell them in one short sentence what was added or removed. If notFound or notAllowed has foods, name them and say they could not be added. Do not list the whole kitchen.",
+    note: "Tell them in one short sentence what was added or removed, naming each food as saved. If unclear has foods, ask which one they mean, offering its options, in one short question. If notFound or notAllowed has foods, name them and say they could not be added. Do not list the whole kitchen.",
   });
   assert.deepEqual(k.writes, [{ patientId: "p1", add: ["Ground chicken", "Large eggs", "Spinach"], remove: [] }]);
 });
@@ -38,7 +42,7 @@ test("a food on the Bad list or out of their diet is not written", async () => {
   const k = kitchen([row("Yellow onions"), row("Spinach")], ["capers"]);
   // "Red onions" is a catalog food of its own: it must not be answered by the yellow ones.
   const r = await k.run({ add: ["capers", "Red onions", "red onion", "spinach"] });
-  assert.deepEqual(r.data.notAllowed, ["capers", "Red onions", "red onion"]);
+  assert.deepEqual(r.data.notAllowed, ["capers", "Red onions"]);
   assert.deepEqual(r.data.added, ["Spinach"]);
   assert.deepEqual(k.writes, [{ patientId: "p1", add: ["Spinach"], remove: [] }]);
 });
@@ -65,6 +69,36 @@ test("matchKitchen: the same name wins, then the first food that is it, and each
   assert.deepEqual(twice.notFound, ["capers"]);
 });
 
+test("a generic word is never saved as an arbitrary food", () => {
+  const one = (said: string, rows = CATALOG) => {
+    const m = matchKitchen([said], rows);
+    return m.matched[0]?.row.name ?? m.unclear[0]?.options ?? m.notFound[0];
+  };
+  assert.deepEqual(one("chicken"), ["Boneless chicken breasts", "Chicken thighs", "Ground chicken", "Chicken broth"]);
+  assert.deepEqual(one("beef"), ["Ground beef", "Beef broth"]);
+  assert.deepEqual(one("cheese"), ["Feta cheese"]);
+  assert.deepEqual(one("beans"), ["Green beans", "Black beans", "Garbanzo beans", "White beans"]);
+  assert.equal(one("oil").length, 4);
+  assert.ok([one("pepper")].flat().every((n) => /pepper/i.test(n)));
+  assert.equal(one("chicken breast"), "Boneless chicken breasts");
+  assert.equal(one("spinach"), "Spinach");
+  assert.equal(one("capers"), "capers");
+  for (const [said, name] of [["rice", "Jasmine rice"], ["onion", "Yellow onions"], ["tomatoes", "Roma tomatoes"], ["potatoes", "Russet potatoes"], ["eggs", "Large eggs"], ["butter", "Unsalted butter"], ["pasta", "Spaghetti"], ["milk", "Whole milk"]]) {
+    assert.equal(one(said), name, said);
+  }
+  for (const name of Object.values(KITCHEN_DEFAULTS)) assert.ok(CATALOG.some((r) => r.name === name), name);
+  // A dairy-free diet leaves the whole milk off the rows: they are asked which of the others.
+  assert.deepEqual(one("milk", CATALOG.filter((r) => r.name !== "Whole milk")), ["Almond milk", "Oat milk", "Coconut milk"]);
+});
+
+test("an unclear food is not written, and its choices are sent back", async () => {
+  const k = kitchen(CATALOG);
+  const r = await k.run({ add: ["beef", "eggs"] });
+  assert.deepEqual(r.data.unclear, [{ said: "beef", options: ["Ground beef", "Beef broth"] }]);
+  assert.deepEqual([r.data.added, r.data.notFound, r.data.notAllowed], [["Large eggs"], [], []]);
+  assert.deepEqual(k.writes, [{ patientId: "p1", add: ["Large eggs"], remove: [] }]);
+});
+
 test("an empty, malformed or oversize input is refused, and a failed write is said", async () => {
   const k = kitchen();
   const many = Array.from({ length: MAX_KITCHEN_NAMES }, (_, i) => `food ${i}`);
@@ -77,8 +111,8 @@ test("an empty, malformed or oversize input is refused, and a failed write is sa
   assert.deepEqual(await broken.update(CTX, { add: ["eggs"] }), { ok: false, reason: "FAILED", message: "I couldn't save that just now." });
 });
 
-test("the tool is one write, and Clara's registry carries it", async () => {
-  assert.deepEqual(kitchenSkill.tools.map((t) => [t.def.name, t.def.isWrite]), [[KITCHEN_TOOL, true]]);
+test("the tool runs without answer boxes, and Clara's registry carries it", async () => {
+  assert.deepEqual(kitchenSkill.tools.map((t) => [t.def.name, "isWrite" in t.def]), [[KITCHEN_TOOL, false]]);
   assert.equal(KITCHEN_TOOL, "kitchen_update");
   const { ALL_SKILLS } = await import("../registry");
   assert.ok(ALL_SKILLS.includes(kitchenSkill));

@@ -49,26 +49,66 @@ export const prismaKitchenDeps: KitchenDeps = {
   },
 };
 
-/** Which catalog food each said name means. A food said twice is matched once. */
-export function matchKitchen(names: readonly string[], rows: readonly CatalogRow[]): { matched: { said: string; row: CatalogRow }[]; notFound: string[] } {
-  const matched: { said: string; row: CatalogRow }[] = [];
-  const notFound: string[] = [];
-  const used = new Set<string>();
-  for (const said of names) {
-    // A catalog food said by its own name means that food only: with it ruled
-    // out or not at home, a look-alike ("Yellow onions" for "red onions") is not it.
-    const row = rows.find((r) => nameOf(r.name) === nameOf(said))
-      ?? (inCatalog(said) ? undefined : rows.find((r) => homeFoodMatches(r.name, said)));
-    if (!row) notFound.push(said);
-    else if (!used.has(row.id)) {
-      used.add(row.id);
-      matched.push({ said, row });
-    }
-  }
-  return { matched, notFound };
+/** The food meant by a generic word that several catalog foods answer to. */
+export const KITCHEN_DEFAULTS: Readonly<Record<string, string>> = {
+  rice: "Jasmine rice",
+  onion: "Yellow onions",
+  tomato: "Roma tomatoes",
+  potato: "Russet potatoes",
+  egg: "Large eggs",
+  butter: "Unsalted butter",
+  pasta: "Spaghetti",
+  milk: "Whole milk",
+};
+
+const MAX_OPTIONS = 6;
+
+export interface KitchenMatch {
+  matched: { said: string; row: CatalogRow }[];
+  /** Words that could be more than one food: nothing is saved until they say which. */
+  unclear: { said: string; options: string[] }[];
+  notFound: string[];
 }
 
-const NOTE = "Tell them in one short sentence what was added or removed. If notFound or notAllowed has foods, name them and say they could not be added. Do not list the whole kitchen.";
+/** Which catalog food each said name means. A food said twice is matched once. */
+export function matchKitchen(names: readonly string[], rows: readonly CatalogRow[]): KitchenMatch {
+  const out: KitchenMatch = { matched: [], unclear: [], notFound: [] };
+  const seen = new Set<string>();
+  const used = new Set<string>();
+  const take = (said: string, row: CatalogRow) => {
+    if (used.has(row.id)) return;
+    used.add(row.id);
+    out.matched.push({ said, row });
+  };
+  for (const said of names) {
+    const key = nameOf(said);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const same = rows.find((r) => nameOf(r.name) === key);
+    if (same) {
+      take(said, same);
+      continue;
+    }
+    // A catalog food said by its own name means that food only: with it ruled
+    // out or not at home, a look-alike ("Yellow onions" for "red onions") is not it.
+    if (inCatalog(said)) {
+      out.notFound.push(said);
+      continue;
+    }
+    const words = key.split(" ");
+    const is = new Set(rows.filter((r) => homeFoodMatches(r.name, said)));
+    // A name that only holds the word ("Chicken thighs" for "chicken") is a choice too.
+    const options = rows.filter((r) => is.has(r) || words.every((w) => nameOf(r.name).split(" ").includes(w)));
+    const fallback = Object.hasOwn(KITCHEN_DEFAULTS, key) ? rows.find((r) => r.name === KITCHEN_DEFAULTS[key]) : undefined;
+    if (options.length === 1 && is.size === 1) take(said, options[0]);
+    else if (fallback) take(said, fallback);
+    else if (options.length > 0) out.unclear.push({ said, options: options.slice(0, MAX_OPTIONS).map((r) => r.name) });
+    else out.notFound.push(said);
+  }
+  return out;
+}
+
+const NOTE = "Tell them in one short sentence what was added or removed, naming each food as saved. If unclear has foods, ask which one they mean, offering its options, in one short question. If notFound or notAllowed has foods, name them and say they could not be added. Do not list the whole kitchen.";
 
 /** The names in one list of the input; null when it is not a list of names. */
 function namesIn(value: unknown): string[] | null {
@@ -107,6 +147,7 @@ export function makeKitchenHandlers(deps: KitchenDeps = prismaKitchenDeps) {
           added: added.map((r) => r.name),
           alreadyThere: bought.matched.filter((m) => m.row.atHome).map((m) => m.row.name),
           removed: removed.map((r) => r.name),
+          unclear: [...bought.unclear, ...gone.unclear],
           notFound,
           notAllowed,
           note: NOTE,
@@ -124,12 +165,12 @@ export const kitchenSkill: Skill = {
   name: "kitchen",
   promptFragment: "",
   tools: [
+    // Not isWrite: that lets a tool run only right after answer boxes, which would block "I bought eggs", and marking a food at home is easily undone.
     {
       def: {
         name: KITCHEN_TOOL,
         description:
           "Save what they have at home. Use it when the person says what they have at home, bought, or ran out of. Pass each food as they said it, one food per entry; never guess foods they did not name.",
-        isWrite: true,
         input_schema: {
           type: "object",
           properties: {
