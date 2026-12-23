@@ -8,18 +8,24 @@ import { homeFoodMatches } from "../home-rule";
 import { pantryWrites } from "../ingredients-handlers";
 import type { CatalogRow } from "../kept-foods";
 import { loadCatalogRows } from "../kept-foods-db";
+import { claraSignal } from "../signal";
 import type { ClaraContext, Skill, ToolResult } from "../types";
 import { forgetPerson, personFor } from "./dish/person";
 
 export const KITCHEN_TOOL = "kitchen_update";
 export const MAX_KITCHEN_NAMES = 60;
 
+/** What one tool call needs to know about them. */
+export interface Kitchen {
+  /** The catalog their diet and Bad list allow, with what is at home marked. */
+  rows: CatalogRow[];
+  /** Asked only about a food none of those rows is: is it one their diet or Bad list rules out? */
+  banned(name: string): boolean;
+}
+
 /** Effects, injected so every path is unit-tested without a database. */
 export interface KitchenDeps {
-  /** The catalog their diet and Bad list allow, with what is at home marked. */
-  rows(ctx: ClaraContext): Promise<CatalogRow[]>;
-  /** Asked only about a food none of those rows is: is it one their diet or Bad list rules out? */
-  banned(ctx: ClaraContext, name: string): Promise<boolean>;
+  load(ctx: ClaraContext): Promise<Kitchen>;
   write(patientId: string, change: { add: string[]; remove: string[] }): Promise<void>;
 }
 
@@ -28,21 +34,18 @@ const nameOf = (name: string) => name.toLowerCase().trim().split(/\s+/).map((w) 
 
 const inCatalog = (said: string) => catalogItemNames().some((n) => nameOf(n) === nameOf(said));
 
-// A copy of ctx: the person is memoized per ctx, and the dish skill must not
-// get this one, which was loaded without the brain's reads.
-async function ownPerson(ctx: ClaraContext) {
-  const person = await personFor({ ...ctx }, async () => NO_BRAIN_ROWS);
-  if (!person) throw new Error("no profile");
-  return person;
-}
-
 export const prismaKitchenDeps: KitchenDeps = {
-  rows: async (ctx) => loadCatalogRows(ctx.patientId, (await ownPerson(ctx)).matchers),
-  banned: async (ctx, name) => {
-    const { patient } = await ownPerson(ctx);
-    const bad = patient.ingredientPreferences.map((p) => p.ingredient.name);
-    // A catalog food that no allowed row is was ruled out by their diet or Bad list.
-    return [...bad, ...catalogItemNames()].some((food) => homeFoodMatches(food, name));
+  load: async (ctx) => {
+    // A copy of ctx: the person is memoized per ctx, and the dish skill must not
+    // get this one, which was loaded without the brain's reads.
+    const person = await personFor({ ...ctx }, async () => NO_BRAIN_ROWS);
+    if (!person) throw new Error("no profile");
+    const bad = person.patient.ingredientPreferences.map((p) => p.ingredient.name);
+    return {
+      rows: await loadCatalogRows(ctx.patientId, person.matchers),
+      // A catalog food that no allowed row is was ruled out by their diet or Bad list.
+      banned: (name) => [...bad, ...catalogItemNames()].some((food) => homeFoodMatches(food, name)),
+    };
   },
   write: async (patientId, { add, remove }) => {
     await prisma.$transaction(pantryWrites(prisma, patientId, add, remove));
@@ -125,14 +128,14 @@ export function makeKitchenHandlers(deps: KitchenDeps = prismaKitchenDeps) {
       return { ok: false, reason: "INVALID_INPUT", message: `add and remove are lists of food names: at least one name, at most ${MAX_KITCHEN_NAMES} in all` };
     }
     try {
-      const rows = await deps.rows(ctx);
+      const { rows, banned } = await deps.load(ctx);
       const bought = matchKitchen(add, rows);
       const gone = matchKitchen(remove, rows.filter((r) => r.atHome));
       const notFound = [...gone.notFound];
       const notAllowed: string[] = [];
       for (const said of bought.notFound) {
         // A catalog food by its own name that is not among the allowed rows is ruled out.
-        ((inCatalog(said) || (await deps.banned(ctx, said))) ? notAllowed : notFound).push(said);
+        ((inCatalog(said) || banned(said)) ? notAllowed : notFound).push(said);
       }
       const added = bought.matched.filter((m) => !m.row.atHome).map((m) => m.row);
       const removed = gone.matched.map((m) => m.row);
@@ -153,7 +156,8 @@ export function makeKitchenHandlers(deps: KitchenDeps = prismaKitchenDeps) {
           note: NOTE,
         },
       };
-    } catch {
+    } catch (err) {
+      claraSignal("kitchen-failed", (err as Error)?.message ?? String(err));
       return { ok: false, reason: "FAILED", message: "I couldn't save that just now." };
     }
   };

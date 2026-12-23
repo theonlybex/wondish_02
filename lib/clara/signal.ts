@@ -19,6 +19,7 @@ export type ClaraSignalKind =
   | "brain-reads-slow"
   | "kept-foods-failed"
   | "kept-foods-slow"
+  | "kitchen-failed"
   | "library-failed"
   | "generate-threw"
   | "model-busy-retried"

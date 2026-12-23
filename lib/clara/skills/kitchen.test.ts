@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { INGREDIENT_CATALOG } from "@/lib/ingredient-catalog";
 import type { CatalogRow } from "../kept-foods";
+import { resetClaraSignalThrottle, setClaraSignalReporter } from "../signal";
 import type { ClaraContext } from "../types";
 import { KITCHEN_DEFAULTS, KITCHEN_TOOL, MAX_KITCHEN_NAMES, kitchenSkill, makeKitchenHandlers, matchKitchen, type KitchenDeps } from "./kitchen";
 
@@ -14,8 +15,7 @@ const CATALOG = INGREDIENT_CATALOG.flatMap((c) => c.items).map((name) => row(nam
 const kitchen = (rows: CatalogRow[] = ROWS, bad: string[] = []) => {
   const writes: { patientId: string; add: string[]; remove: string[] }[] = [];
   const deps: KitchenDeps = {
-    rows: async () => rows,
-    banned: async (_ctx, name) => bad.includes(name),
+    load: async () => ({ rows, banned: (name) => bad.includes(name) }),
     write: async (patientId, change) => void writes.push({ patientId, ...change }),
   };
   return { writes, run: async (input: Record<string, unknown>): Promise<any> => makeKitchenHandlers(deps).update(CTX, input) };
@@ -99,7 +99,7 @@ test("an unclear food is not written, and its choices are sent back", async () =
   assert.deepEqual(k.writes, [{ patientId: "p1", add: ["Large eggs"], remove: [] }]);
 });
 
-test("an empty, malformed or oversize input is refused, and a failed write is said", async () => {
+test("an empty, malformed or oversize input is refused", async () => {
   const k = kitchen();
   const many = Array.from({ length: MAX_KITCHEN_NAMES }, (_, i) => `food ${i}`);
   for (const input of [{}, { add: [] }, { add: ["  "], remove: [] }, { add: "eggs" }, { add: [5] }, { add: many, remove: ["eggs"] }]) {
@@ -107,8 +107,33 @@ test("an empty, malformed or oversize input is refused, and a failed write is sa
   }
   assert.equal((await k.run({ add: many })).ok, true);
   assert.deepEqual(k.writes, []);
-  const broken = makeKitchenHandlers({ rows: async () => ROWS, banned: async () => false, write: async () => { throw new Error("down"); } });
-  assert.deepEqual(await broken.update(CTX, { add: ["eggs"] }), { ok: false, reason: "FAILED", message: "I couldn't save that just now." });
+});
+
+test("a failed write is said, and logged", async () => {
+  const broken = makeKitchenHandlers({ load: async () => ({ rows: ROWS, banned: () => false }), write: async () => { throw new Error("down"); } });
+  const logged: string[] = [];
+  const warn = console.warn;
+  console.warn = (m: unknown) => void logged.push(String(m));
+  const before = setClaraSignalReporter(() => {});
+  resetClaraSignalThrottle();
+  try {
+    assert.deepEqual(await broken.update(CTX, { add: ["eggs"] }), { ok: false, reason: "FAILED", message: "I couldn't save that just now." });
+  } finally {
+    console.warn = warn;
+    setClaraSignalReporter(before);
+  }
+  assert.deepEqual(logged, ["[clara-signal] kitchen-failed: down"]);
+});
+
+test("their kitchen is loaded once, however many foods are not in it", async () => {
+  let loads = 0;
+  const h = makeKitchenHandlers({
+    load: async () => { loads += 1; return { rows: ROWS, banned: () => false }; },
+    write: async () => {},
+  });
+  const r: any = await h.update(CTX, { add: ["capers", "tahini", "miso", "gochujang", "saffron"] });
+  assert.equal(r.data.notFound.length, 5);
+  assert.equal(loads, 1);
 });
 
 test("the tool runs without answer boxes, and Clara's registry carries it", async () => {
