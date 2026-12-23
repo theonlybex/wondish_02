@@ -14,6 +14,7 @@ import { targetLines } from "@/lib/clara/meal-target";
 import { exampleAllergenGroups, steerLines } from "@/lib/clara/level-steer";
 import { INGREDIENT_CATALOG } from "@/lib/ingredient-catalog";
 import { ruleFoodMatches } from "@/lib/clara/dish-rules";
+import { homeRuleOn } from "@/lib/clara/home-rule";
 import { saltRuleLine } from "@/lib/clara/recipe-generation";
 import { BREAKFAST_MAX_MINUTES, SNACK_MAX_MINUTES } from "@/lib/dish-plausibility";
 import { type DishAsk, capitalize } from "./types";
@@ -22,7 +23,7 @@ import { safeSteerForAsk } from "./safe-brain";
 export const CANDIDATES = 3;
 
 /** The most at-home (non-protein) foods named in the generator prompt. */
-const MAX_AT_HOME_IN_PROMPT = 40;
+const MAX_AT_HOME_IN_PROMPT = 120;
 /** Today's dish names in the "already open today" sentence: the latest 6, each at most 60 characters. */
 const MAX_USED_TODAY_IN_PROMPT = 6;
 const MAX_USED_TODAY_NAME = 60;
@@ -292,8 +293,13 @@ export function dishSystemPrompt(a: {
     ? `- To keep their week varied, make today's ${meal} ${shape.style}${shape.starch ? `, with ${shape.starch} as its starch,` : ""} if that suits what they have; otherwise the nearest thing to it.`
     : ``;
   const atHome = kept.atHome.slice(0, MAX_AT_HOME_IN_PROMPT);
-  const atHomeLine = atHome.length > 0
-    ? `- Build every dish mainly from what they have at home and their kitchen basics; where a classic ingredient is missing, use the closest at-home food. You may add a few common fresh ingredients (${named(["an onion", "garlic", "a lemon", "a herb"]).join(", ")}) when the dish needs them. Use the at-home foods that make a good dish, not all of them at once: one starch (rice, potatoes, pasta or bread) per dish. At home: ${groupedAtHome(atHome).map((g) => `${g.title}: ${clean(g.names)}`).join("; ")}.`
+  // Cooking from home, the model is only told which foods it may use; code checks the dish (home-rule.ts).
+  // An exchange keeps the dish's own foods, so it keeps the wording about leaning on the list.
+  const onlyHome = !ask.swap && homeRuleOn(kept, brain.rules);
+  const atHomeLine = onlyHome
+    ? `- ${ask.wants === undefined ? "Use" : "Apart from what they asked for, use"} only these foods: ${clean([...kept.proteinNames, ...atHome])}. You may also use spices, dried and fresh herbs, sauces, condiments, oil, vinegar, onion, garlic, lemon, stock, flour and sugar.`
+    : atHome.length > 0
+    ? `- Build every dish mainly from what they have at home and their kitchen basics; where a classic ingredient is missing, use the closest at-home food. You may add a few common fresh ingredients (${named(["an onion", "garlic", "a lemon", "a herb"]).join(", ")}) when the dish needs them. At home: ${groupedAtHome(atHome).map((g) => `${g.title}: ${clean(g.names)}`).join("; ")}.`
     : ``;
   const basicsLine = brain.basics.length > 0
     ? `- Kitchen basics they always have: ${clean(brain.basics)}. Common fresh seasonings (${named(["lemon", "garlic", "fresh herbs", "pepper"]).join(", ")}) may be used too; list each one you use in ingredients with its amount. Cook with one of these fats${atHome.length > 0 ? " or with an oil from the at-home list" : ""}.`
@@ -420,8 +426,7 @@ export function dishSystemPrompt(a: {
     styleLine,
     // Local dishes. Not for an exchange, which keeps the dish it was.
     a.place && !ask.swap ? placeDishLine(a.place, meal) : ``,
-    // For an exchange the dish's own foods are kept, all of them.
-    ask.swap ? atHomeLine.replace(" Use the at-home foods that make a good dish, not all of them at once: one starch (rice, potatoes, pasta or bread) per dish.", "") : atHomeLine,
+    atHomeLine,
     basicsLine,
     favorites.length > 0
       ? `- These are their favourite foods; at least one of the dishes should feature one when it suits the meal: ${clean(favorites)}.`
