@@ -11,7 +11,7 @@ import type { AskSteer } from "@/lib/clara/dish-brain";
 import { builtOn } from "@/lib/clara/dish-protein";
 import { judgeDish, keepWayOfCooking, undercookedPulse } from "@/lib/clara/dish-judge";
 import { fromHomeLine, proteinRuleApplies } from "@/lib/clara/protein-rule";
-import { homeBreak, homeRuleOn } from "@/lib/clara/home-rule";
+import { homeChecker, homeRuleOn } from "@/lib/clara/home-rule";
 import { KITCHEN_BASICS } from "@/lib/kitchen-basics";
 import { ruleMinutesFor } from "@/lib/clara/dish-rules";
 import { passesSanity, pricedMacros, repairProse, cooksWithUnlistedFat, toPlausibleDish, unitIsUsable } from "@/lib/clara/recipe-generation";
@@ -224,7 +224,7 @@ export function judgeGated(gated: FridgeRecipe, ask: DishAsk, person: Person, st
   const built = builtOn(ingredients, r.steps);
   const fromHome = fromHomeLine(names, person.brain.kept, built);
   // An exchanged dish says what is still missing too; it is served whatever it needs (its ask has `wants`).
-  const needs = homeRuleOn(person.brain.kept, person.brain.rules) ? notAtHome(names, person) : [];
+  const needs = homeRuleOn(person.brain.kept, person.brain.rules) ? homeCheckerFor(person)(names) : [];
   // The protein switches allow some proteins that are not at home: named as needed, not held against
   // the dish. Where the rule had nothing to say (no protein at home) nothing allowed it, so it counts.
   const proteinAllowed = !person.brain.rules.onlyHomeProteins ||
@@ -233,9 +233,9 @@ export function judgeGated(gated: FridgeRecipe, ask: DishAsk, person: Person, st
   return { recipe: r, verdict, fromHome, needs, homeMisses: needs.length - (allowedProtein ? 1 : 0) };
 }
 
-/** The foods among `names` that are neither at this person's home nor open to them. */
-function notAtHome(names: readonly string[], person: Person): string[] {
-  return homeBreak({ ingredients: names, kept: person.brain.kept, basics: person.brain.basics, lacks: lackedBasics(person) });
+/** Asks which names are neither at this person's home nor open to them. */
+function homeCheckerFor(person: Person): (names: readonly string[]) => string[] {
+  return homeChecker({ kept: person.brain.kept, basics: person.brain.basics, lacks: lackedBasics(person) });
 }
 
 /**
@@ -262,12 +262,13 @@ type StoredFoods = { ingredients: readonly { ingredient: { name: string } }[] };
 
 /** How many of a stored recipe's foods are missing at home. */
 function missingCounter(person: Person): (r: StoredFoods) => number {
-  // The pool shares most of its foods and a match is slow, so each food is asked about once.
+  // The pool shares most of its foods, so each food is asked about once.
+  const check = homeCheckerFor(person);
   const missing = new Map<string, boolean>();
   const isMissing = (name: string): boolean => {
     const known = missing.get(name);
     if (known !== undefined) return known;
-    const answer = notAtHome([name], person).length > 0;
+    const answer = check([name]).length > 0;
     missing.set(name, answer);
     return answer;
   };

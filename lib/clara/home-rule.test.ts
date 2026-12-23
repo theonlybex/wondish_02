@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { INGREDIENT_CATALOG } from "@/lib/ingredient-catalog";
 import { KITCHEN_BASICS } from "@/lib/kitchen-basics";
-import { homeFoodMatches, homeBreak, homeRuleOn, openFoods, OPEN_EXTRA, OPEN_SEASONINGS } from "./home-rule";
+import { homeChecker, homeFoodMatches, homeBreak, homeRuleOn, PARSED_AT_MOST, openFoods, OPEN_EXTRA, OPEN_SEASONINGS } from "./home-rule";
 
 const kept = { proteinKeys: ["chicken"], proteinNames: ["Boneless chicken breasts"], atHome: ["Spinach", "Roma tomatoes", "Whole milk", "Corn", "Jasmine rice"], favorites: [] };
 const basics = ["olive oil", "butter", "salt"];
@@ -228,4 +229,26 @@ test("a food kept, cured or sold another way is still another food", () => {
   for (const [have, name] of [["Fresh thyme", "dried thyme"], ["Black beans", "dried black beans"], ["Red lentils", "dried red lentils"], ["Spaghetti", "dried spaghetti"]]) {
     assert.equal(homeFoodMatches(have, name), true, name);
   }
+});
+
+// ─── one checker for many names (final review, 2026-12) ─────────────────────
+
+test("a checker built once answers as homeBreak does, name by name and over a whole list", () => {
+  const catalog = INGREDIENT_CATALOG.flatMap((c) => c.items);
+  const names = [
+    ...catalog, ...catalog.map((n) => `chopped ${n.toLowerCase()}`), ...catalog.map((n) => `smoked ${n.toLowerCase()}, drained`),
+    "mustard greens", "1 pepper, diced", "salt and pepper", "", "  ", "???", "???", "chicken stock", "beef mince",
+  ];
+  const some = { ...kept, atHome: [...kept.atHome, "Ground beef", "Canned tuna"] };
+  for (const lacks of [undefined, [], ["olive oil", "cumin", "cayenne pepper"]]) {
+    const check = homeChecker({ kept: some, basics, lacks });
+    assert.deepEqual(check(names), homeBreak({ ingredients: names, kept: some, basics, lacks }));
+    for (const n of names) assert.deepEqual(check([n]), homeBreak({ ingredients: [n], kept: some, basics, lacks }), n);
+  }
+});
+test("names are remembered in a bounded way, and the answers survive its emptying", () => {
+  const check = homeChecker({ kept, basics });
+  for (let i = 0; i <= PARSED_AT_MOST; i++) homeFoodMatches("Spinach", `food number${i}x`);
+  assert.deepEqual(check(["baby spinach", "broccoli"]), ["broccoli"]);
+  assert.equal(homeFoodMatches("Spinach", "chopped baby spinach"), true);
 });

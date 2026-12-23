@@ -1,7 +1,7 @@
 // "Buy these, cook more": the foods worth buying because they open dinners the
 // kitchen cannot make yet (lib/clara/home-rule.ts says what it can). Counted
 // from stored recipes, never by the model. Pure: no database, no model client.
-import { homeBreak, homeFoodMatches, openFoods } from "./home-rule";
+import { homeChecker, homeFoodMatches, openFoods } from "./home-rule";
 import type { CatalogRow, KeptFoods } from "./kept-foods";
 
 export interface BasketUnlock { id: string; name: string; opens: number; dishes: string[]; within: 1 | 2 }
@@ -16,7 +16,7 @@ export function buildUnlocks(a: {
   rows: readonly CatalogRow[];
   kept: KeptFoods;
   basics: readonly string[];
-  /** Kitchen basics they unticked (homeBreak). */
+  /** Kitchen basics they unticked (homeChecker). */
   lacks?: readonly string[];
   /** Catalog ids already on the basket. */
   listed: ReadonlySet<string>;
@@ -24,9 +24,9 @@ export function buildUnlocks(a: {
   const open = openFoods(a.basics);
   const candidates = a.rows.filter((r) => !r.atHome && !a.listed.has(r.id) && !open.some((have) => homeFoodMatches(have, r.name)));
 
-  // The recipes share most of their foods and a match is slow, so each food name is asked about once.
+  // The recipes share most of their foods, so each food name is asked about once.
   const names = [...new Set(a.recipes.flatMap((r) => r.ingredientNames))];
-  const missing = new Set(names.filter((n) => homeBreak({ ingredients: [n], kept: a.kept, basics: a.basics, lacks: a.lacks }).length > 0));
+  const missing = new Set(homeChecker(a)(names));
   const recipes = a.recipes.map((r) => ({ name: r.name.trim(), names: new Set(r.ingredientNames) }));
   const short = recipes.map((r) => [...r.names].filter((n) => missing.has(n)));
 

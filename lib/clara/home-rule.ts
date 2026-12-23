@@ -206,8 +206,22 @@ function sameForm(have: Food["form"], asked: Food["form"]): boolean {
   return asked !== "canned";
 }
 
-/** The food a name means: its last word (the head) and the words before it. */
+/** The most names remembered at once. */
+export const PARSED_AT_MOST = 5_000;
+const parsed = new Map<string, Food | null>();
+
+/** foodNamed, remembered: the same few hundred names are compared thousands of times. Never change what it returns. */
 function parse(name: string): Food | null {
+  const known = parsed.get(name);
+  if (known !== undefined) return known;
+  const food = foodNamed(name);
+  if (parsed.size >= PARSED_AT_MOST) parsed.clear();
+  parsed.set(name, food);
+  return food;
+}
+
+/** The food a name means: its last word (the head) and the words before it. */
+function foodNamed(name: string): Food | null {
   let plain = name
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
@@ -261,7 +275,11 @@ function parse(name: string): Food | null {
 export function homeFoodMatches(have: string, ingredient: string): boolean {
   const a = parse(have);
   const b = parse(ingredient);
-  if (!a || !b || a.head !== b.head) return false;
+  return a !== null && b !== null && sameFood(a, b);
+}
+
+function sameFood(a: Food, b: Food): boolean {
+  if (a.head !== b.head) return false;
   if (!sameForm(a.form, b.form)) return false;
   if (a.modifiers.size === 0 && ANY_KIND.has(a.head)) return !b.within;
   // A pepper vegetable is never answered by a spice; unnamed, it means a bell pepper.
@@ -288,20 +306,28 @@ function isLacked(lack: string, name: string): boolean {
   return homeFoodMatches(lack, name) && homeFoodMatches(name, lack);
 }
 
-/** Ingredient names that are neither at home nor open, in the dish's order. */
-export function homeBreak(a: {
-  ingredients: readonly string[];
-  kept: KeptFoods;
-  basics: readonly string[];
-  lacks?: readonly string[];
-}): string[] {
-  const home = [...a.kept.proteinNames, ...a.kept.atHome];
-  const open = openFoods(a.basics);
-  const breaks = a.ingredients.filter((name) => {
+interface Home { kept: KeptFoods; basics: readonly string[]; lacks?: readonly string[] }
+
+/**
+ * Asks which names are neither at home nor open, in the order given. The foods are read once,
+ * here, so build one checker for a loop over many dishes or names.
+ */
+export function homeChecker(home: Home): (ingredients: readonly string[]) => string[] {
+  const read = (names: readonly string[]) => names.map(parse).filter((f): f is Food => f !== null);
+  const atHome = read([...home.kept.proteinNames, ...home.kept.atHome]);
+  const open = read(openFoods(home.basics));
+  const isMissing = (name: string): boolean => {
     if (!name.trim()) return false;
-    if (home.some((have) => homeFoodMatches(have, name))) return false;
-    if (a.lacks?.some((lack) => isLacked(lack, name))) return true;
-    return !open.some((have) => homeFoodMatches(have, name));
-  });
-  return [...new Set(breaks)];
+    const food = parse(name);
+    if (!food) return true;
+    if (atHome.some((have) => sameFood(have, food))) return false;
+    if (home.lacks?.some((lack) => isLacked(lack, name))) return true;
+    return !open.some((have) => sameFood(have, food));
+  };
+  return (ingredients) => [...new Set(ingredients.filter(isMissing))];
+}
+
+/** One list of ingredients against one kitchen (homeChecker). */
+export function homeBreak(a: Home & { ingredients: readonly string[] }): string[] {
+  return homeChecker(a)(a.ingredients);
 }
