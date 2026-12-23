@@ -24,7 +24,8 @@ import type { FridgeRecipe } from "@/lib/fridge";
 import { DISH_OUTPUT_SCHEMA, DishItemExtractor } from "@/lib/clara/dish-output";
 import { libraryToFridge, matchesRequest, rankLibrary, suggestionName, type LibraryRecipe, type RecentDishes } from "@/lib/clara/dish-library";
 import { NO_BRAIN_ROWS, type BrainRows } from "@/lib/clara/dish-brain";
-import { RULES_PROMPT, ruleTools } from "@/lib/clara/skills/rules";
+import { RULES_PROMPT, prismaRulesDeps, ruleTools } from "@/lib/clara/skills/rules";
+import { storedRulesFrom } from "@/lib/clara/dish-rules";
 import { sameProteinKind } from "@/lib/clara/protein-rule";
 import crypto from "crypto";
 import { MAX_SERVINGS } from "@/lib/meal-log";
@@ -87,6 +88,11 @@ export const KITCHEN_SHORT_NOTE =
 export const EATING_OUT_NOTE =
   "Dinner is out tonight, so it is not planned. Ask them to send the menu (a photo or the dish names) and you will help pick what fits.";
 export const ALL_LOGGED_NOTE = "Every meal today is already logged, so there is nothing left to plan.";
+/** After a skip, this many days pass before the question about their kitchen comes back. */
+export const KITCHEN_ASK_DAYS = 7;
+/** Nothing is marked at home: no dish yet, ask first. */
+export const KITCHEN_ASK_NOTE =
+  'Nothing is marked at home yet, so no dish was made. Ask them exactly this and nothing else: "What do you have at home right now? Tell me in your own words, or say \"just suggest something\"." When they name foods, call kitchen_update with them, then ask for the dish again. If they would rather not say, ask for the dish again with skipKitchen set to true.';
 
 // ─── what the model is told when they asked to cook something particular ────
 // (dish_suggest's `wants`). None of these says a dish was "made" for them.
@@ -462,6 +468,24 @@ export function createLiveDishDeps(
     library: (ctx, ask, signal, judged) => libraryGated(ctx, ask, signal, judged, io.brainRows),
     // The same loader as the dish: the person is memoised per call, so the first load decides the rows.
     requestConflicts: (ctx, wants) => liveRequestConflicts(ctx, wants, io.brainRows),
+    // The same loader as the dish: the person is memoised per call, so this adds no read.
+    kitchen: async (ctx) => {
+      const person = await personFor(ctx, io.brainRows);
+      if (!person) throw new Error("no profile");
+      if (person.keptUnread) throw new Error("the at-home marks could not be read");
+      const stored = storedRulesFrom(person.patient.claraRules ?? null);
+      return {
+        // `kept`, not `brain.kept`: the switch empties the latter.
+        marked: person.kept.atHome.length + person.kept.proteinNames.length,
+        cookFromHome: stored.switches.cookFromHome,
+        skippedOn: stored.kitchenAskSkippedOn ?? null,
+      };
+    },
+    skipKitchenAsk: async (ctx) => {
+      // Read fresh: a rule saved earlier in this turn must not be written over.
+      const rules = await prismaRulesDeps.load(ctx.patientId);
+      if (rules) await prismaRulesDeps.save(ctx.patientId, { ...rules, kitchenAskSkippedOn: ctx.today });
+    },
     loadStartingPicture: async (patientId) => {
       // Computed now from the answers and the live pills (the stored column can be stale).
       const row = await prisma.patient.findUnique({
@@ -591,6 +615,31 @@ export async function libraryDishCard(
   return buildDish(specifyCookingOil(libraryToFridge(r, "Dinner", servings, id), oilAllowedBy(matchers)), ask, "library");
 }
 
+/** Whole days from one YYYY-MM-DD to another. */
+const daysBetween = (from: string, to: string) => (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000;
+
+/**
+ * The question to ask instead of a dish when nothing is marked at home, or null to go on. A dish
+ * they named is made without asking, and a failed read or write never stops a dish.
+ */
+async function kitchenAsk(deps: DishDeps, ctx: ClaraContext, input: Record<string, unknown>, wants?: string): Promise<ToolResult | null> {
+  const skip = input.skipKitchen === true;
+  if (!deps.kitchen || (wants !== undefined && !skip)) return null;
+  try {
+    const { marked, cookFromHome, skippedOn } = await deps.kitchen(ctx);
+    if (marked > 0) return null;
+    if (skip) {
+      await deps.skipKitchenAsk?.(ctx);
+      return null;
+    }
+    if (!cookFromHome || (skippedOn !== null && daysBetween(skippedOn, ctx.today) <= KITCHEN_ASK_DAYS)) return null;
+    return { ok: true, data: { askKitchen: true, note: KITCHEN_ASK_NOTE } };
+  } catch (err) {
+    console.warn(`[clara-dish] kitchen check failed: ${(err as Error)?.message ?? String(err)}`);
+    return null;
+  }
+}
+
 const invalid = (message: string): ToolResult => ({ ok: false, reason: "INVALID_INPUT", message });
 const couldntFit = (): ToolResult => ({ ok: false, reason: "FAILED", message: COULDNT_FIT_NOTE });
 
@@ -636,6 +685,8 @@ export function makeDishHandlers(deps: DishDeps = prismaDeps) {
     // A fresh object per tool call: the person (and their rules) is loaded once
     // for this call, never carried over from an earlier one.
     const call = { ...ctx };
+    const question = await kitchenAsk(deps, call, input, wants);
+    if (question) return question;
     // What they asked for names something their own rules forbid (eggs, with an
     // egg allergy): say so instead of looking for a dish. If the check itself
     // fails, go on — every served dish still passes the gates.
@@ -688,6 +739,10 @@ export function makeDishHandlers(deps: DishDeps = prismaDeps) {
     if (typeof occasion !== "string" || !(OCCASIONS as readonly string[]).includes(occasion)) {
       return invalid(`occasion must be one of ${OCCASIONS.join(", ")}`);
     }
+    // One ctx object for the whole call: the person loads once for the kitchen check and all its dishes.
+    const call = { ...ctx };
+    const question = await kitchenAsk(deps, call, input);
+    if (question) return question;
 
     const [loaded, logged] = await Promise.all([
       deps.loadSummary(ctx.patientId, ctx.today),
@@ -723,8 +778,6 @@ export function makeDishHandlers(deps: DishDeps = prismaDeps) {
       ...(occasion === "guests" && mealType === "dinner" ? { servings: GUEST_SERVINGS } : {}),
       dayPlan: true,
     }));
-    // One ctx object for the whole call: the person loads once for all its dishes.
-    const call = { ...ctx };
     const built = await Promise.all(asks.map((ask) => generateOne(deps, call, ask)));
     const made = asks.map((ask, i) => ({ ask, b: built[i] })).filter((x): x is { ask: DishAsk; b: BuiltDish } => x.b !== null);
     // Both kept as they are (no second call), but a lunch and a dinner that came out as one dish is seen.
@@ -799,6 +852,7 @@ export const dishSkill: Skill = {
               items: { type: "string" },
               description: "Names of dishes you already showed them in this chat, when they ask for something else or another one, so the same dish does not come back.",
             },
+            skipKitchen: { type: "boolean", description: "true only when you asked what they have at home and they would rather not say." },
           },
           required: ["mealType"],
         },
@@ -818,6 +872,7 @@ export const dishSkill: Skill = {
               enum: [...OCCASIONS],
               description: "From their answer to 'Anything happening today?': normal, eating_out (dinner left out), guests (dinner for 6), little_time (20 minutes a dish). Omit for normal.",
             },
+            skipKitchen: { type: "boolean", description: "true only when you asked what they have at home and they would rather not say." },
           },
         },
       },

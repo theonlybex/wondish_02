@@ -25,6 +25,8 @@ export interface Person {
   sodiumLimitMg: number;
   /** What they keep at home and love, through the same matchers (a banned or disliked food is never here). */
   kept: KeptFoods;
+  /** The marks could not be read in time, so `kept` is empty without that meaning nothing is marked. */
+  keptUnread?: boolean;
   /** Everything the dish brain knows about them (lib/clara/dish-brain.ts), under the live switches. */
   brain: DishBrain;
 }
@@ -136,13 +138,18 @@ export function personFor(ctx: ClaraContext, loadRows: BrainRowsLoader = loadBra
       const matchers = buildDietMatchers(bans);
       // Never fails or stalls the dish: without the marks, dishes are as they were before them.
       // The marks and the brain reads wait together, so the two caps overlap: 1.5 s at worst, not 3.
+      let keptUnread = false;
       const [kept, brainRows] = await Promise.all([
         withinMs(
           KEPT_FOODS_BUDGET_MS,
           marks.then((m) => keptFoodsFrom(m, matchers)),
           NO_KEPT_FOODS,
-          () => claraSignal("kept-foods-slow", `over ${KEPT_FOODS_BUDGET_MS} ms; serving without them`),
+          () => {
+            keptUnread = true;
+            claraSignal("kept-foods-slow", `over ${KEPT_FOODS_BUDGET_MS} ms; serving without them`);
+          },
         ).catch((err) => {
+          keptUnread = true;
           claraSignal("kept-foods-failed", `${(err as Error)?.message ?? String(err)}`);
           return NO_KEPT_FOODS;
         }),
@@ -164,6 +171,7 @@ export function personFor(ctx: ClaraContext, loadRows: BrainRowsLoader = loadBra
         matchers,
         sodiumLimitMg,
         kept,
+        ...(keptUnread ? { keptUnread } : {}),
         brain: safeBrainFrom({ kept: keptWithoutRuleFoods(kept, rulesFor(patient).userRules), ...rulesFor(patient), rows: brainRows, today: ctx.today, patient, matchers, sodiumLimitMg }),
       };
     })();

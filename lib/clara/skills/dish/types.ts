@@ -135,6 +135,13 @@ export interface DishDeps {
    * every dish that is served.
    */
   requestConflicts?(ctx: ClaraContext, wants: string): Promise<string[]>;
+  /**
+   * What decides whether to ask what is at home before a dish: how many foods are marked (counted
+   * whatever the switch says), the cookFromHome switch, and the day they last skipped the question.
+   */
+  kitchen?(ctx: ClaraContext): Promise<{ marked: number; cookFromHome: boolean; skippedOn: string | null }>;
+  /** Stores ctx.today as the day they skipped the question. */
+  skipKitchenAsk?(ctx: ClaraContext): Promise<void>;
 }
 
 export const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

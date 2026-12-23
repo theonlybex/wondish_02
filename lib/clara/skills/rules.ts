@@ -83,7 +83,8 @@ export function applyRulesBody(current: StoredRules, raw: unknown): StoredRules 
     if (next.length > MAX_USER_RULES) return null;
     mine = next;
   }
-  return { switches, mine };
+  // What the screen does not edit (the skipped kitchen question) is carried over.
+  return { ...current, switches, mine };
 }
 
 const fold = (t: string) => t.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();

@@ -24,6 +24,8 @@ import {
   shapeOfTheDay,
   promptDishName,
   parseStartingPicture,
+  KITCHEN_ASK_DAYS,
+  KITCHEN_ASK_NOTE,
   type StartingPicture,
   type DishAsk,
   type DishDeps,
@@ -1627,4 +1629,103 @@ test("prompt: a place adds one line that leans local and stays a preference; no 
   assert.ok(local.indexOf("They are in Lisbon") < local.indexOf("FORBIDDEN WORDS"));
   const plain = dishSystemPrompt({ ...base, ask: { mealType: "dinner", summary: NO_LOGS } });
   assert.doesNotMatch(plain, /They are in/);
+});
+
+// ─── asking what is at home before the first dish ───────────────────────────
+
+/** A spy whose person has a kitchen: nothing marked, cooking from home on, never skipped. */
+function kitchenSpy(kitchen: { marked?: number; cookFromHome?: boolean; skippedOn?: string | null } = {}) {
+  const s = spy();
+  const seen = { skips: 0, summaries: 0 };
+  const loadSummary = s.deps.loadSummary;
+  s.deps.loadSummary = async (patientId, today) => {
+    seen.summaries++;
+    return loadSummary(patientId, today);
+  };
+  s.deps.kitchen = async () => ({ marked: 0, cookFromHome: true, skippedOn: null, ...kitchen });
+  s.deps.skipKitchenAsk = async () => void seen.skips++;
+  return { ...s, seen };
+}
+const ASKED = { ok: true, data: { askKitchen: true, note: KITCHEN_ASK_NOTE } };
+const both = (deps: DishDeps, input: Record<string, unknown> = {}) => [
+  () => makeDishHandlers(deps).suggest(CTX, { mealType: "dinner", ...input }),
+  () => makeDishHandlers(deps).planToday(CTX, input),
+];
+
+test("kitchen ask: the fixed values", () => {
+  assert.equal(KITCHEN_ASK_DAYS, 7);
+  assert.equal(
+    KITCHEN_ASK_NOTE,
+    'Nothing is marked at home yet, so no dish was made. Ask them exactly this and nothing else: "What do you have at home right now? Tell me in your own words, or say "just suggest something"." When they name foods, call kitchen_update with them, then ask for the dish again. If they would rather not say, ask for the dish again with skipKitchen set to true.',
+  );
+});
+
+test("kitchen ask: nothing marked → the question, no parts, no summary and no generation", async () => {
+  const s = kitchenSpy();
+  for (const run of both(s.deps)) assert.deepEqual(await run(), ASKED);
+  assert.equal(s.asks.length, 0);
+  assert.equal(s.seen.summaries, 0);
+  assert.equal(s.seen.skips, 0);
+});
+
+test("kitchen ask: not asked for a named dish, with cooking from home off, or with a food marked", async () => {
+  for (const [kitchen, input] of [[{}, { wants: "omelette" }], [{ cookFromHome: false }, {}], [{ marked: 1 }, {}]] as const) {
+    const s = kitchenSpy(kitchen);
+    const res = await makeDishHandlers(s.deps).suggest(CTX, { mealType: "dinner", ...input });
+    assert.ok(res.ok && dishParts(res.parts).length === 1, JSON.stringify([kitchen, input]));
+  }
+  for (const kitchen of [{ cookFromHome: false }, { marked: 1 }]) {
+    const s = kitchenSpy(kitchen);
+    const res = await makeDishHandlers(s.deps).planToday(CTX, {});
+    assert.ok(res.ok && dishParts(res.parts).length === 3, JSON.stringify(kitchen));
+  }
+});
+
+test("kitchen ask: skipKitchen makes the dish and records the skip once; with a food marked nothing is recorded", async () => {
+  for (const i of [0, 1]) {
+    const s = kitchenSpy();
+    const res = await both(s.deps, { skipKitchen: true })[i]();
+    assert.ok(res.ok && dishParts(res.parts).length > 0);
+    assert.equal(s.seen.skips, 1);
+    const marked = kitchenSpy({ marked: 2 });
+    await both(marked.deps, { skipKitchen: true })[i]();
+    assert.equal(marked.seen.skips, 0);
+  }
+});
+
+test("kitchen ask: a skip holds for seven days, then it is asked again", async () => {
+  // CTX.today is 2026-11-12.
+  for (const [skippedOn, asks] of [["2026-11-12", false], ["2026-11-09", false], ["2026-11-05", false], ["2026-11-04", true]] as const) {
+    for (const run of both(kitchenSpy({ skippedOn }).deps)) {
+      const res = await run();
+      assert.equal(res.ok && (res.data as { askKitchen?: boolean }).askKitchen === true, asks, skippedOn);
+    }
+  }
+});
+
+test("kitchen ask: a failed read or a failed skip write never stops the dish", async () => {
+  const warn = console.warn;
+  const warned: string[] = [];
+  console.warn = (m: string) => void warned.push(m);
+  try {
+    const unreadable = kitchenSpy();
+    unreadable.deps.kitchen = async () => {
+      throw new Error("read down");
+    };
+    for (const run of both(unreadable.deps)) assert.ok(dishParts(((await run()) as { parts?: ClaraPart[] }).parts).length > 0);
+    const unwritable = kitchenSpy();
+    unwritable.deps.skipKitchenAsk = async () => {
+      throw new Error("write down");
+    };
+    for (const run of both(unwritable.deps, { skipKitchen: true })) assert.ok(dishParts(((await run()) as { parts?: ClaraPart[] }).parts).length > 0);
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal(warned.filter((m) => m.includes("[clara-dish] kitchen")).length, 4);
+});
+
+test("kitchen ask: both dish tools take skipKitchen", () => {
+  for (const t of dishSkill.tools.slice(0, 2)) {
+    assert.equal((t.def.input_schema.properties.skipKitchen as { type: string }).type, "boolean", t.def.name);
+  }
 });

@@ -101,6 +101,10 @@ const fakePrisma = {
       claraRules: patientRules,
       missingStaples,
     }),
+    findUnique: async () => ({ claraRules: patientRules }),
+    update: async (args: any) => {
+      patientRules = args.data.claraRules;
+    },
   },
   ingredient: {
     findMany: async (args: any) => {
@@ -208,7 +212,7 @@ test("generator: candidate 1 breaks the allergy, candidate 2 passes → candidat
   assert.deepEqual(got.map((r) => r.name), ["Red Lentil and Spinach Stew"]);
   assert.deepEqual(trace, ["safety", "accepted"]);
 
-  const res: any = await dish.makeDishHandlers({ ...dish.createLiveDishDeps({ client: fakeClient(text).client }), loadSummary: async () => NO_LOGS, loadStartingPicture: undefined }).suggest({ ...CTX }, { mealType: "dinner" });
+  const res: any = await dish.makeDishHandlers({ ...dish.createLiveDishDeps({ client: fakeClient(text).client }), loadSummary: async () => NO_LOGS, loadStartingPicture: undefined, kitchen: undefined }).suggest({ ...CTX }, { mealType: "dinner" });
   assert.equal(res.ok, true);
   assert.equal(res.data.dish.source, "generated");
   assert.equal(res.parts.find((p: any) => p.kind === "dish").name, "Red Lentil and Spinach Stew");
@@ -236,7 +240,7 @@ test("generator: accepting a dish aborts the stream — the rest is never read",
 test("dish_plan_today: the recent-dishes query runs once per tool call, not once per meal", async () => {
   queries = [];
   mealLogArgs = [];
-  const deps = { ...dish.createLiveDishDeps({ client: fakeClient('{"dishes":[]}').client }), loadSummary: async () => NO_LOGS, loadStartingPicture: undefined };
+  const deps = { ...dish.createLiveDishDeps({ client: fakeClient('{"dishes":[]}').client }), loadSummary: async () => NO_LOGS, loadStartingPicture: undefined, kitchen: undefined };
   const res: any = await dish.makeDishHandlers(deps).planToday({ ...CTX }, {});
   assert.equal(res.ok, true);
   // One for the meals already logged today, one for the recent dishes — three meals asked.
@@ -481,9 +485,10 @@ test("brain: reads that never answer hold the dish for at most 1.5 s, in paralle
 // ─── the judge and the ladder, through the real gates ───────────────────────
 
 const TARGET = (calories: number) => ({ calories, protein: 0, carbs: 0, fat: 0, profile: "balanced" as const, basis: "steady-state" as const });
+// These are about the dish that is made, so the question about an unmarked kitchen is left out.
 const live = (dishes: unknown[], rows: object = {}) => ({
   ...dish.createLiveDishDeps({ client: fakeClient(JSON.stringify({ dishes })).client, brainRows: async () => ({ week: null, dayTarget: null, pills: null, todayDishes: [], liked: [], ...rows }) }),
-  loadSummary: async () => NO_LOGS, loadStartingPicture: undefined,
+  loadSummary: async () => NO_LOGS, loadStartingPicture: undefined, kitchen: undefined,
 });
 const served = (res: any) => res.parts?.find((p: any) => p.kind === "dish");
 const SALMON = "Pan-Seared Salmon with Lentils and Spinach";
@@ -942,5 +947,32 @@ test("needs: the stream reads past a dish with needs to a clean one, and serves 
     assert.equal(last.data.dish.note, dish.KITCHEN_SHORT_NOTE);
   } finally {
     pantry = [];
+  }
+});
+
+test("kitchen: the marks are counted whatever the switch says, and a skip is stored beside their rules", async () => {
+  pantry = ["red lentils", "spinach"];
+  patientRules = { switches: { cookFromHome: false } };
+  try {
+    assert.deepEqual(await dish.createLiveDishDeps().kitchen!({ ...CTX }), { marked: 2, cookFromHome: false, skippedOn: null });
+    pantry = [];
+    patientRules = { mine: [{ id: "r1", text: "No rice", on: true }] };
+    const deps = dish.createLiveDishDeps();
+    assert.deepEqual(await deps.kitchen!({ ...CTX }), { marked: 0, cookFromHome: true, skippedOn: null });
+    await deps.skipKitchenAsk!({ ...CTX });
+    assert.deepEqual(await deps.kitchen!({ ...CTX }), { marked: 0, cookFromHome: true, skippedOn: CTX.today });
+    assert.deepEqual((patientRules as any).mine, [{ id: "r1", text: "No rice", on: true }]);
+  } finally {
+    pantry = [];
+    patientRules = null;
+  }
+});
+
+test("kitchen: marks that could not be read are not 'nothing marked'", async () => {
+  pantryFails = true;
+  try {
+    await assert.rejects(dish.createLiveDishDeps().kitchen!({ ...CTX }));
+  } finally {
+    pantryFails = false;
   }
 });

@@ -82,10 +82,25 @@ export function userRulesFrom(raw: unknown): UserRule[] {
 }
 
 /** The whole stored value (Patient.claraRules): `{ switches, mine }`. Anything malformed is the default. */
-export interface StoredRules { switches: DishRules; mine: UserRule[] }
+export interface StoredRules {
+  switches: DishRules;
+  mine: UserRule[];
+  /** The day (YYYY-MM-DD) they would not say what they have at home: Clara does not ask again for a while. */
+  kitchenAskSkippedOn?: string;
+}
+/** A real calendar day written as YYYY-MM-DD. */
+function isDay(v: unknown): v is string {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const at = Date.parse(`${v}T00:00:00Z`);
+  return !Number.isNaN(at) && new Date(at).toISOString().startsWith(v);
+}
 export function storedRulesFrom(raw: unknown): StoredRules {
   const o = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
-  return { switches: dishRulesFrom(o.switches), mine: userRulesFrom(o.mine) };
+  return {
+    switches: dishRulesFrom(o.switches),
+    mine: userRulesFrom(o.mine),
+    ...(isDay(o.kitchenAskSkippedOn) ? { kitchenAskSkippedOn: o.kitchenAskSkippedOn } : {}),
+  };
 }
 
 const singularWord = (w: string) => (/ies$/.test(w) ? `${w.slice(0, -3)}y` : /(oes|ses|shes|ches|xes)$/.test(w) ? w.slice(0, -2) : /s$/.test(w) && !/ss$/.test(w) ? w.slice(0, -1) : w);
