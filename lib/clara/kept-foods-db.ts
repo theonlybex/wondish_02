@@ -26,7 +26,7 @@ export async function loadKeptMarks(patientId: string): Promise<KeptMarks> {
 const CATALOG_IDS_MS = 10 * 60_000;
 let catalogIdsAt = 0;
 let catalogIdsValue: Promise<Map<string, string>> | null = null;
-function catalogIds(): Promise<Map<string, string>> {
+export function catalogIds(): Promise<Map<string, string>> {
   if (!catalogIdsValue || Date.now() - catalogIdsAt > CATALOG_IDS_MS) {
     catalogIdsAt = Date.now();
     const p = resolveCatalogIngredientIds();

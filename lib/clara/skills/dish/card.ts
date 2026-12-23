@@ -89,7 +89,7 @@ export function buildDish(r: FridgeRecipe, ask: DishAsk, source: DishSource, jud
     perServing,
   };
   const from = caloriesFrom(r);
-  const needs = needsLine(judged?.needs ?? []);
+  const needs = needsLine(judged?.needs ?? [], judged?.needIds);
   // A dish they asked for is served whatever it needs, so any need is worth saying. One picked for
   // them is short only when a need counts against it: a protein their rules allow does not.
   const kitchenShort = ask.wants !== undefined ? needs !== null : (judged?.homeMisses ?? 0) > 0;

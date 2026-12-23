@@ -41,7 +41,7 @@ import { DISH_BUDGET_MS, pickDish, generateOne } from "./dish/pick";
 import { CANDIDATES, forbiddenWordsForPrompt, dishSystemPrompt } from "./dish/prompt";
 import { personWithout, type BrainRowsLoader, personFor, cached, CACHE_MS, catalogTokens } from "./dish/person";
 import { swapHandlersFor } from "./dish/swap";
-import { gateGeneratedDishes, fibreIsPlausible, underTimeRules, gateOne, judgeGated, steerFor, fewestMissingFirst, makeableAtHome } from "./dish/gate";
+import { gateGeneratedDishes, fibreIsPlausible, underTimeRules, gateOne, judgeGated, catalogForNeeds, steerFor, fewestMissingFirst, makeableAtHome } from "./dish/gate";
 
 // The pieces of this file that have a job of their own live in ./dish/ (split 2026-11, no behaviour change).
 // Everything this file exported before is still exported from here.
@@ -395,7 +395,7 @@ async function libraryGated(
   const candidates = inOrder.map((r) => specifyCookingOil(libraryToFridge(r, meal, ask.servings ?? 1, `frg_${crypto.randomUUID()}`), oil));
   if (signal?.aborted) return [];
   // The same catalog lookup a generated dish gets, for every candidate at once.
-  const groupsOf = await ingredientGroupsFromCatalog();
+  const [groupsOf, catalog] = await Promise.all([ingredientGroupsFromCatalog(), catalogForNeeds(person)]);
   const out: JudgedDish[] = [];
   for (let i = 0; i < candidates.length && out.length < LIBRARY_KEEP && !signal?.aborted; i += LIBRARY_CHUNK) {
     const gated = gateGeneratedDishes(candidates.slice(i, i + LIBRARY_CHUNK), {
@@ -407,7 +407,7 @@ async function libraryGated(
     });
     for (const r of gated) {
       if (!fibreIsPlausible(r) || !pickDish([r], ask)) continue;
-      const j = judgeGated(r, ask, person, steer);
+      const j = judgeGated(r, ask, person, steer, catalog);
       if (j.verdict.level !== "fail") out.push(j);
     }
   }

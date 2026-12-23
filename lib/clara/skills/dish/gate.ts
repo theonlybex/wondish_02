@@ -22,7 +22,8 @@ import type { ClaraContext } from "../../types";
 import { type DishAsk, type JudgedDish, type CandidateTrace, capitalize } from "./types";
 import { rawMinutesOf, minutesOf, cardNumbers } from "./card";
 import { safeSteerForAsk } from "./safe-brain";
-import type { Person } from "./person";
+import { onlyFoodFor } from "../kitchen";
+import { catalogFoods, withinMs, type CatalogFood, type Person } from "./person";
 
 // Read by the judge below (judgeGated), so it lives here and not in ./swap.ts, which imports this file.
 /** A rewritten exchange stays between these shares of the original's calories (a non-protein option is lighter, so the floor is lower than the ceiling is high). */
@@ -176,7 +177,7 @@ export async function gateOne(
     return null;
   }
   // The judge runs after the gates: the protein rule, honesty, size, protein share and the level ceilings.
-  const judged = judgeGated(r, ask, person, steer);
+  const judged = judgeGated(r, ask, person, steer, await catalogForNeeds(person));
   if (judged.verdict.level === "fail") {
     note(label, judged.verdict.reasons.some((x) => x.startsWith("protein:")) ? "kept" : "judge", judged.verdict.reasons);
     return null;
@@ -189,9 +190,10 @@ export async function gateOne(
  * The judge (lib/clara/dish-judge.ts) on a dish that already passed every gate,
  * with the numbers the card will show: the readable recipe, priced as buildDish
  * prices it, sodium only when it is fully known. The level ceilings come from
- * the steer and hold with every switch off.
+ * the steer and hold with every switch off. `catalog` (catalogForNeeds) gives
+ * the foods it needs their ids; without it they have none.
  */
-export function judgeGated(gated: FridgeRecipe, ask: DishAsk, person: Person, steer: AskSteer): JudgedDish {
+export function judgeGated(gated: FridgeRecipe, ask: DishAsk, person: Person, steer: AskSteer, catalog: readonly CatalogFood[] = []): JudgedDish {
   const r = readableAmounts(gated);
   const ingredients = toPlausibleDish(r, capitalize(ask.mealType)).ingredients.map((i) => ({
     name: i.name,
@@ -230,7 +232,24 @@ export function judgeGated(gated: FridgeRecipe, ask: DishAsk, person: Person, st
   const proteinAllowed = !person.brain.rules.onlyHomeProteins ||
     (proteinRuleApplies(person.brain.home, ask.wants) && !verdict.reasons.some((x) => x.startsWith("protein:")));
   const allowedProtein = built !== null && needs.includes(built.name) && proteinAllowed;
-  return { recipe: r, verdict, fromHome, needs, homeMisses: needs.length - (allowedProtein ? 1 : 0) };
+  const needIds = new Map<string, string>();
+  for (const name of needs) {
+    const food = onlyFoodFor(name, catalog);
+    if (food) needIds.set(name, food.id);
+  }
+  return { recipe: r, verdict, fromHome, needs, ...(needIds.size > 0 ? { needIds } : {}), homeMisses: needs.length - (allowedProtein ? 1 : 0) };
+}
+
+/** The longest the catalog may hold up a dish, ms. It is in memory already but for a moment every ten minutes. */
+const CATALOG_BUDGET_MS = 300;
+
+/**
+ * The catalog the needs of a dish are looked up in; [] when the home rule is off, or when it
+ * cannot be read in time: the dish is served all the same, its needs without ids.
+ */
+export async function catalogForNeeds(person: Person, load: () => Promise<CatalogFood[]> = catalogFoods): Promise<CatalogFood[]> {
+  if (!homeRuleOn(person.brain.kept, person.brain.rules)) return [];
+  return withinMs(CATALOG_BUDGET_MS, load(), []).catch(() => []);
 }
 
 /** Asks which names are neither at this person's home nor open to them. */

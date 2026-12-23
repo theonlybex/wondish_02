@@ -7,7 +7,7 @@ import { PATIENT_FOOD_MAP_INCLUDE } from "@/lib/food-map";
 import { derivePatientBans, buildDietMatchers, type DerivedBans, type DietMatchers } from "@/lib/diet-match";
 import { dailySodiumLimitMg } from "@/lib/sodium-limit";
 import { foodMatches, NO_KEPT_FOODS, type KeptFoods } from "@/lib/clara/kept-foods";
-import { keptFoodsFrom, loadKeptMarks } from "@/lib/clara/kept-foods-db";
+import { catalogIds, keptFoodsFrom, loadKeptMarks } from "@/lib/clara/kept-foods-db";
 import { NO_BRAIN_ROWS, type BrainRows, type DishBrain } from "@/lib/clara/dish-brain";
 import { proteinKind } from "@/lib/clara/dish-protein";
 import { loadBrainRows } from "@/lib/clara/dish-brain-db";
@@ -99,7 +99,7 @@ function loadPatient(id: string) {
 const KEPT_FOODS_BUDGET_MS = 1_500;
 
 /** `work`, or `fallback` once `ms` pass. The timer is always cleared and never keeps the process alive. */
-async function withinMs<T>(ms: number, work: Promise<T>, fallback: T, onTimeout?: () => void): Promise<T> {
+export async function withinMs<T>(ms: number, work: Promise<T>, fallback: T, onTimeout?: () => void): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<T>((resolve) => {
     timer = setTimeout(() => {
@@ -201,3 +201,7 @@ export const CACHE_MS = 10 * 60_000;
 export const catalogTokens = cached(CACHE_MS, async () =>
   catalogFoodVocabulary((await prisma.ingredient.findMany({ select: { name: true } })).map((i) => i.name)),
 );
+
+export interface CatalogFood { id: string; name: string }
+/** The catalog's foods with their ids, for anyone. The ten-minute cache the at-home marks are read through. */
+export const catalogFoods = async (): Promise<CatalogFood[]> => [...(await catalogIds())].map(([name, id]) => ({ id, name }));

@@ -4,7 +4,7 @@ import { INGREDIENT_CATALOG } from "@/lib/ingredient-catalog";
 import type { CatalogRow } from "../kept-foods";
 import { resetClaraSignalThrottle, setClaraSignalReporter } from "../signal";
 import type { ClaraContext } from "../types";
-import { KITCHEN_DEFAULTS, KITCHEN_TOOL, MAX_KITCHEN_NAMES, kitchenSkill, makeKitchenHandlers, matchKitchen, type KitchenDeps } from "./kitchen";
+import { KITCHEN_DEFAULTS, KITCHEN_TOOL, MAX_KITCHEN_NAMES, kitchenSkill, makeKitchenHandlers, matchKitchen, onlyFoodFor, type KitchenDeps } from "./kitchen";
 
 const CTX = { patientId: "p1", accountId: "a1", firstName: "Sam", isPremium: false, today: "2026-12-23", surface: "ios", disabledSkills: [] } as unknown as ClaraContext;
 const row = (name: string, atHome = false): CatalogRow => ({ id: name, name, groupKey: "g", groupTitle: "G", atHome, favorite: false });
@@ -141,4 +141,14 @@ test("the tool runs without answer boxes, and Clara's registry carries it", asyn
   assert.equal(KITCHEN_TOOL, "kitchen_update");
   const { ALL_SKILLS } = await import("../registry");
   assert.ok(ALL_SKILLS.includes(kitchenSkill));
+});
+
+test("onlyFoodFor: the one catalog food that is it, and none when several or none are", () => {
+  const one = (said: string) => onlyFoodFor(said, CATALOG)?.name ?? null;
+  assert.equal(one("spinach"), "Spinach");
+  assert.equal(one("chopped baby spinach"), "Spinach");
+  assert.equal(one("Red lentils"), "Red lentils");
+  assert.equal(one("chicken breast"), "Boneless chicken breasts");
+  // Green or red lentils, five kinds of rice; no capers.
+  for (const said of ["lentils", "rice", "tomatoes", "capers", ""]) assert.equal(one(said), null, said);
 });

@@ -91,6 +91,8 @@ export interface JudgedDish {
   recipe: FridgeRecipe; verdict: DishVerdict; fromHome: FromHome | null;
   /** Its ingredients that are neither at home nor open; [] when cooking from home is off. */
   needs: string[];
+  /** The catalog id of each of `needs` that is one catalog food, by its name in `needs`. */
+  needIds?: ReadonlyMap<string, string>;
   /** How many of `needs` count against the dish: not the protein it is built on when the protein rule allowed it. */
   homeMisses: number;
   /** Set by the generator: built on the protein chosen for today. Absent from the library and when no protein is chosen. */

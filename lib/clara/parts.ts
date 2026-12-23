@@ -44,7 +44,7 @@ export type ClaraPart =
       /** What the dish uses from the person's at-home list. Optional: absent when nothing is marked, and for older servers. partAsText never reads it. */
       fromHome?: { text: string; foods: string[]; proteinNotAtHome?: string };
       /** What the dish needs that is not at home. Optional: absent when it needs nothing, and for older servers. partAsText never reads it. */
-      needs?: { text: string; foods: string[] };
+      needs?: { text: string; foods: string[]; /** The same foods, with the catalog id where one catalog food is it. */ items?: { name: string; id?: string }[] };
     }
   | { kind: "steps"; dishId: string; steps: { n: number; text: string; timerMinutes: number | null }[] };
 

@@ -23,7 +23,11 @@ const CATALOG: { name: string; allergenGroups: string[] }[] = [
   { name: "ground beef", allergenGroups: [] },
   { name: "feta", allergenGroups: [] },
   { name: "large eggs", allergenGroups: [] },
+  { name: "broccoli", allergenGroups: [] },
+  { name: "green lentils", allergenGroups: [] },
 ];
+/** Ingredient ids are the names, but for one, so a test can tell an id from a name. */
+const idOf = (name: string) => (name === "broccoli" ? "Broccoli-id" : name);
 const ing = (name: string, quantity: number, unit: string) => ({
   quantity, unit, ingredient: { name, allergenGroups: CATALOG.find((c) => c.name === name)?.allergenGroups ?? [] },
 });
@@ -113,8 +117,8 @@ const fakePrisma = {
         queries.push("catalog");
         const names: string[] | undefined = args.where?.name?.in;
         const ids: string[] | undefined = args.where?.id?.in;
-        return CATALOG.filter((c) => (names ? names.some((w) => w.toLowerCase() === c.name) : ids ? ids.includes(c.name) : true))
-          .map((c) => ({ id: c.name, name: c.name, allergenGroups: c.allergenGroups }));
+        return CATALOG.filter((c) => (names ? names.some((w) => w.toLowerCase() === c.name) : ids ? ids.includes(idOf(c.name)) : true))
+          .map((c) => ({ id: idOf(c.name), name: c.name, allergenGroups: c.allergenGroups }));
       }
       queries.push("ingredient");
       const wanted: string[] | undefined = args?.where?.name?.in;
@@ -854,6 +858,53 @@ test("needs: a dish of what is at home and the open foods needs nothing; broccol
   assert.deepEqual(await needsOf([chickenPlate(BROCCOLI)], KITCHEN), [{ needs: ["broccoli"], homeMisses: 1 }]);
 });
 
+test("needs: an id beside a food only when one catalog food is it", async () => {
+  pantry = KITCHEN;
+  try {
+    const extra = [...BROCCOLI, { name: "lentils", quantity: 40, unit: "g" }, { name: "capers", quantity: 1, unit: "tablespoon" }];
+    const res: any = await dish.makeDishHandlers({ ...live([chickenPlate(extra)]), library: async () => [] }).suggest({ ...CTX }, { mealType: "dinner" });
+    assert.deepEqual(served(res).needs, {
+      text: "Needs 3 things: broccoli, lentils, capers.",
+      foods: ["broccoli", "lentils", "capers"],
+      items: [{ name: "broccoli", id: "Broccoli-id" }, { name: "lentils" }, { name: "capers" }],
+    });
+  } finally {
+    pantry = [];
+  }
+});
+
+test("needs: a catalog that fails or hangs leaves the ids out, and the rule off never reads it", async () => {
+  const { catalogForNeeds } = await import("./dish/gate");
+  const { personFor } = await import("./dish/person");
+  pantry = KITCHEN;
+  try {
+    const person = (await personFor({ ...CTX }))!;
+    assert.deepEqual(await catalogForNeeds(person, async () => { throw new Error("down"); }), []);
+    assert.deepEqual(await catalogForNeeds(person, () => new Promise(() => {})), []);
+    assert.deepEqual(await catalogForNeeds(person, async () => [{ id: "1", name: "Spinach" }]), [{ id: "1", name: "Spinach" }]);
+    pantry = [];
+    const unmarked = (await personFor({ ...CTX }))!;
+    let reads = 0;
+    assert.deepEqual(await catalogForNeeds(unmarked, async () => { reads++; return []; }), []);
+    assert.equal(reads, 0);
+  } finally {
+    pantry = [];
+  }
+});
+
+test("needs: the ids come from the catalog in memory, not a read per dish", async () => {
+  const reads = async () => {
+    queries = [];
+    await needsOf([chickenPlate(BROCCOLI)], KITCHEN);
+    return queries.filter((q) => q === "catalog" || q === "ingredient").length;
+  };
+  await reads(); // warm
+  const withNeeds = await reads();
+  queries = [];
+  await needsOf([chickenPlate()], KITCHEN);
+  assert.equal(withNeeds, queries.filter((q) => q === "catalog" || q === "ingredient").length);
+});
+
 test("needs: a kitchen basic they unticked is needed", async () => {
   missingStaples = ["cumin"];
   try {
@@ -944,7 +995,7 @@ test("needs: the stream reads past a dish with needs to a clean one, and serves 
     const one: any = await dish.makeDishHandlers(live([short])).suggest({ ...CTX }, { mealType: "lunch" });
     assert.deepEqual([served(one).name, one.data.dish.source], ["Chicken Breast with Spinach Rice", "library"], "a clean recipe comes before it");
     const last: any = await dish.makeDishHandlers({ ...live([short]), library: async () => [] }).suggest({ ...CTX }, { mealType: "dinner" });
-    assert.deepEqual(served(last).needs, { text: "Needs 1 thing: broccoli.", foods: ["broccoli"] });
+    assert.deepEqual(served(last).needs, { text: "Needs 1 thing: broccoli.", foods: ["broccoli"], items: [{ name: "broccoli", id: "Broccoli-id" }] });
     assert.equal(last.data.dish.note, dish.kitchenShortNote(["broccoli"]));
   } finally {
     pantry = [];

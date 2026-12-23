@@ -117,9 +117,11 @@ test("proteinNeed: pushed when behind, unknown or building muscle; free when the
 });
 
 test("needsLine: names what the dish needs, at most six, and null when nothing", () => {
-  assert.deepEqual(needsLine(["Lentils"]), { text: "Needs 1 thing: lentils.", foods: ["Lentils"] });
+  assert.deepEqual(needsLine(["Lentils"]), { text: "Needs 1 thing: lentils.", foods: ["Lentils"], items: [{ name: "Lentils" }] });
   assert.equal(needsLine(["lentils", "spinach"])?.text, "Needs 2 things: lentils, spinach.");
   assert.equal(needsLine([]), null);
   const eight = ["a", "b", "c", "d", "e", "f", "g", "h"];
-  assert.deepEqual(needsLine(eight), { text: "Needs 8 things: a, b, c, d, e, f and 2 more.", foods: eight });
+  assert.deepEqual(needsLine(eight), { text: "Needs 8 things: a, b, c, d, e, f and 2 more.", foods: eight, items: eight.map((name) => ({ name })) });
+  // An id only where the catalog has one, in the order of the foods.
+  assert.deepEqual(needsLine(["lentils", "spinach"], new Map([["spinach", "i1"]]))?.items, [{ name: "lentils" }, { name: "spinach", id: "i1" }]);
 });
