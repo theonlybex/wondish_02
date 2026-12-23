@@ -223,8 +223,8 @@ export function judgeGated(gated: FridgeRecipe, ask: DishAsk, person: Person, st
   const names = ingredients.map((i) => i.name);
   const built = builtOn(ingredients, r.steps);
   const fromHome = fromHomeLine(names, person.brain.kept, built);
-  // An exchange keeps the dish they were already cooking, so it is not held to the kitchen.
-  const needs = !ask.swap && homeRuleOn(person.brain.kept, person.brain.rules) ? notAtHome(names, person) : [];
+  // An exchanged dish says what is still missing too; it is served whatever it needs (its ask has `wants`).
+  const needs = homeRuleOn(person.brain.kept, person.brain.rules) ? notAtHome(names, person) : [];
   // The protein switches allow some proteins that are not at home: named as needed, not held against
   // the dish. Where the rule had nothing to say (no protein at home) nothing allowed it, so it counts.
   const proteinAllowed = !person.brain.rules.onlyHomeProteins ||

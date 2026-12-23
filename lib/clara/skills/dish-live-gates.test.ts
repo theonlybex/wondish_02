@@ -736,6 +736,7 @@ test("swap: a like-for-like exchange is made in code, with no model call, and re
     assert.equal(r.steps.kind, "steps");
     assert.equal(r.steps.dishId, r.dish.dishId);
     assert.ok(r.dish.calories > 0);
+    assert.deepEqual(r.dish.needs?.foods, ["red lentils", "kale"], "the lentils are still missing");
   } finally { pantry = []; }
 });
 
@@ -877,9 +878,9 @@ test("needs: a protein the switches allow is named but is not a miss", async () 
   assert.deepEqual(await needsOf([tofu], ["large eggs", "spinach", "brown rice"]), [{ needs: ["tofu"], homeMisses: 0 }]);
 });
 
-test("needs: an exchange is not judged against the kitchen", async () => {
+test("needs: an exchanged dish still says what is missing", async () => {
   const swap = { dish: "Chicken Rice", from: "kale", ingredients: ["kale"], steps: [], calories: 480, others: [] };
-  assert.deepEqual(await needsOf([chickenPlate(BROCCOLI)], KITCHEN, { swap }), [{ needs: [], homeMisses: 0 }]);
+  assert.deepEqual(await needsOf([chickenPlate(BROCCOLI)], KITCHEN, { swap }), [{ needs: ["broccoli"], homeMisses: 1 }]);
 });
 
 test("needs: unticking cayenne does not take away pepper", async () => {
