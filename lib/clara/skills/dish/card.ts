@@ -31,7 +31,7 @@ export function caloriesFrom(r: FridgeRecipe): CaloriesFrom {
 export interface BuiltDish {
   source: DishSource;
   caloriesFrom: CaloriesFrom;
-  /** Set when the dish needs foods that count against it: the model is told so (kitchenShortNote, requestNeedsNote). */
+  /** Set when the dish needs foods that count against it: the model is told so (kitchenShortNote, requestNeedsNote, dishNeedsNote). */
   kitchenShort?: true;
   recipe: ClaraRecipe;
   dish: Extract<ClaraPart, { kind: "dish" }>;

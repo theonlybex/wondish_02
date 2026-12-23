@@ -22,7 +22,7 @@ import type { ClaraContext } from "../../types";
 import { type DishAsk, type JudgedDish, type CandidateTrace, capitalize } from "./types";
 import { rawMinutesOf, minutesOf, cardNumbers } from "./card";
 import { safeSteerForAsk } from "./safe-brain";
-import { onlyFoodFor } from "../kitchen";
+import { matchKitchen } from "../kitchen";
 import { catalogFoods, withinMs, type CatalogFood, type Person } from "./person";
 
 // Read by the judge below (judgeGated), so it lives here and not in ./swap.ts, which imports this file.
@@ -232,12 +232,22 @@ export function judgeGated(gated: FridgeRecipe, ask: DishAsk, person: Person, st
   const proteinAllowed = !person.brain.rules.onlyHomeProteins ||
     (proteinRuleApplies(person.brain.home, ask.wants) && !verdict.reasons.some((x) => x.startsWith("protein:")));
   const allowedProtein = built !== null && needs.includes(built.name) && proteinAllowed;
-  const needIds = new Map<string, string>();
-  for (const name of needs) {
-    const food = onlyFoodFor(name, catalog);
-    if (food) needIds.set(name, food.id);
-  }
+  const needIds = idsForNeeds(needs, catalog);
   return { recipe: r, verdict, fromHome, needs, ...(needIds.size > 0 ? { needIds } : {}), homeMisses: needs.length - (allowedProtein ? 1 : 0) };
+}
+
+/**
+ * The catalog id of each need that is one catalog food, decided as when they say the word in chat
+ * (matchKitchen): "chicken" could be several foods, so it has none. Each is asked about alone,
+ * for a list matches a food only once.
+ */
+export function idsForNeeds(needs: readonly string[], catalog: readonly CatalogFood[]): Map<string, string> {
+  const ids = new Map<string, string>();
+  for (const name of needs) {
+    const [match] = matchKitchen([name], catalog).matched;
+    if (match) ids.set(name, match.row.id);
+  }
+  return ids;
 }
 
 /** The longest the catalog may hold up a dish, ms. It is in memory already but for a moment every ten minutes. */

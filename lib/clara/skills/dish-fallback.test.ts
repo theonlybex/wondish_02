@@ -2,7 +2,7 @@
 // safety net and the time budget (docs/qa/clara-fast-dishes.md).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { makeDishHandlers, forbiddenWordsForPrompt, dishSystemPrompt, COULDNT_FIT_NOTE, kitchenShortNote, requestNeedsNote, LIBRARY_NOTE, requestAnsweredNote, couldntMakeRequestNote, type DishDeps, type DishAsk } from "./dish";
+import { makeDishHandlers, forbiddenWordsForPrompt, dishSystemPrompt, COULDNT_FIT_NOTE, kitchenShortNote, requestNeedsNote, dishNeedsNote, LIBRARY_NOTE, requestAnsweredNote, couldntMakeRequestNote, type DishDeps, type DishAsk } from "./dish";
 import { DishItemExtractor, toFridgeItem, DISH_OUTPUT_SCHEMA } from "../dish-output";
 import { rankLibrary, libraryToFridge, matchesRequest, requestNamedIn, type LibraryRecipe } from "../dish-library";
 import { parseFridgeRecipes, type FridgeRecipe } from "@/lib/fridge";
@@ -582,4 +582,24 @@ test("the notes name what a dish needs, six foods at most, and the shown note le
   );
   const res = await suggest({ generate: generates(needing(dish("Home Stew"), [])) });
   assert.match(res.data.shown, /No recipe, no closing offer unless a note in this result asks for one\.$/);
+});
+
+test("a dish served for a request it does not answer says what it needs, never that it is the one they asked for", async () => {
+  assert.equal(dishNeedsNote(["Kale", "leeks"]), "This dish needs foods they did not mark at home: kale, leeks. Say so in one short sentence, naming them.");
+  const other = await suggest({ generate: generates(needing(dish("Kale Stew"), ["kale"])) }, { wants: "salmon bowl" });
+  assert.deepEqual([dishOf(other).name, other.data.dish.answersRequest, other.data.dish.note], ["Kale Stew", false, dishNeedsNote(["kale"])]);
+  const asked = await suggest({ generate: generates(needing(dish("Kale Stew"), ["kale"])) }, { wants: "kale stew" });
+  assert.deepEqual([asked.data.dish.answersRequest, asked.data.dish.note], [true, requestNeedsNote(["kale"])]);
+});
+
+test("with the kitchen skill off, the note does not offer to add foods at home", async () => {
+  const off = { ...CTX, disabledSkills: ["kitchen"] };
+  const h = makeDishHandlers(deps({ generate: generates(needing(dish("Kale Stew"), ["kale"])) }));
+  const short = "This dish needs foods they did not mark at home: kale. Say in one short sentence that their kitchen cannot make a full dish right now, that this is the closest one, and name what it needs.";
+  const one: any = await h.suggest(off, { mealType: "dinner" });
+  assert.equal(one.data.dish.note, short);
+  const day: any = await h.planToday(off, {});
+  assert.ok(day.data.dishes.length > 0 && day.data.dishes.every((d: any) => d.note === short));
+  const on: any = await h.suggest(CTX, { mealType: "dinner" });
+  assert.equal(on.data.dish.note, kitchenShortNote(["kale"]));
 });

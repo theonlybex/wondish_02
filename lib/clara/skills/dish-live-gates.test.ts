@@ -861,16 +861,27 @@ test("needs: a dish of what is at home and the open foods needs nothing; broccol
 test("needs: an id beside a food only when one catalog food is it", async () => {
   pantry = KITCHEN;
   try {
-    const extra = [...BROCCOLI, { name: "lentils", quantity: 40, unit: "g" }, { name: "capers", quantity: 1, unit: "tablespoon" }];
+    const extra = [...BROCCOLI, { name: "lentils", quantity: 40, unit: "g" }, { name: "barley", quantity: 40, unit: "g" }];
     const res: any = await dish.makeDishHandlers({ ...live([chickenPlate(extra)]), library: async () => [] }).suggest({ ...CTX }, { mealType: "dinner" });
     assert.deepEqual(served(res).needs, {
-      text: "Needs 3 things: broccoli, lentils, capers.",
-      foods: ["broccoli", "lentils", "capers"],
-      items: [{ name: "broccoli", id: "Broccoli-id" }, { name: "lentils" }, { name: "capers" }],
+      text: "Needs 3 things: broccoli, lentils, barley.",
+      foods: ["broccoli", "lentils", "barley"],
+      items: [{ name: "broccoli", id: "Broccoli-id" }, { name: "lentils" }, { name: "barley" }],
     });
   } finally {
     pantry = [];
   }
+});
+
+test("needs: a bare word gets an id only when saying it at home would mark one food", async () => {
+  const { idsForNeeds } = await import("./dish/gate");
+  const { INGREDIENT_CATALOG } = await import("@/lib/ingredient-catalog");
+  const catalog = INGREDIENT_CATALOG.flatMap((c) => c.items).map((name) => ({ id: `id:${name}`, name }));
+  const ids = idsForNeeds(["chicken", "beef", "rice", "eggs", "spinach", "ground beef", "lentils"], catalog);
+  assert.deepEqual([...ids], [["rice", "id:Jasmine rice"], ["eggs", "id:Large eggs"], ["spinach", "id:Spinach"], ["ground beef", "id:Ground beef"]]);
+  assert.equal(idsForNeeds(["spinach"], []).size, 0);
+  // Two needs that mean one food both carry its id.
+  assert.equal(idsForNeeds(["eggs", "large eggs"], catalog).size, 2);
 });
 
 test("needs: a catalog that fails or hangs leaves the ids out, and the rule off never reads it", async () => {

@@ -83,11 +83,14 @@ export const NOT_ENOUGH_LOGS_NOTE =
 export const COULDNT_FIT_NOTE =
   "I couldn't make one that fits right now. Tell them plainly and offer to try again; do not describe a dish.";
 /** A dish picked for them needs foods they did not mark at home. Named here: no shipped app shows a dish's needs yet. */
-export const kitchenShortNote = (foods: readonly string[]) =>
-  `This dish needs foods they did not mark at home: ${namedNeeds(foods)}. Say in one short sentence that their kitchen cannot make a full dish right now, that this is the closest one, and name what it needs. Then offer, in one sentence, to add foods to their at-home list if they tell you what else they have.`;
+export const kitchenShortNote = (foods: readonly string[], canAdd = true) =>
+  `This dish needs foods they did not mark at home: ${namedNeeds(foods)}. Say in one short sentence that their kitchen cannot make a full dish right now, that this is the closest one, and name what it needs.${canAdd ? " Then offer, in one sentence, to add foods to their at-home list if they tell you what else they have." : ""}`;
 /** The same for a dish they asked for: it is theirs, not the closest one. */
 export const requestNeedsNote = (foods: readonly string[]) =>
   `This is the dish they asked for. It needs foods they did not mark at home: ${namedNeeds(foods)}. Say so in one short sentence, naming them.`;
+/** The same for a dish served though it is not what they asked for (requestNotMatchedNote says so). */
+export const dishNeedsNote = (foods: readonly string[]) =>
+  `This dish needs foods they did not mark at home: ${namedNeeds(foods)}. Say so in one short sentence, naming them.`;
 export const EATING_OUT_NOTE =
   "Dinner is out tonight, so it is not planned. Ask them to send the menu (a photo or the dish names) and you will help pick what fits.";
 export const ALL_LOGGED_NOTE = "Every meal today is already logged, so there is nothing left to plan.";
@@ -540,10 +543,13 @@ function answersRequest(b: BuiltDish, wants: string): boolean {
   return matchesRequest(wants, b.dish.name, b.recipe.ingredients.map((i) => i.name));
 }
 
-function dishForModel(b: BuiltDish, mealType: DishMealType, wants?: string) {
+/** kitchen_update is there to add foods at home (the kitchen skill is not switched off). */
+const canAddFoods = (ctx: ClaraContext) => !ctx.disabledSkills?.includes("kitchen");
+
+function dishForModel(ctx: ClaraContext, b: BuiltDish, mealType: DishMealType, wants?: string) {
   const needs = b.kitchenShort ? b.dish.needs?.foods ?? [] : [];
-  const needsNote = wants !== undefined ? requestNeedsNote : kitchenShortNote;
-  const notes = [...(b.source === "library" ? [LIBRARY_NOTE] : []), ...(needs.length > 0 ? [needsNote(needs)] : [])];
+  const needsNote = wants === undefined ? kitchenShortNote(needs, canAddFoods(ctx)) : answersRequest(b, wants) ? requestNeedsNote(needs) : dishNeedsNote(needs);
+  const notes = [...(b.source === "library" ? [LIBRARY_NOTE] : []), ...(needs.length > 0 ? [needsNote] : [])];
   return {
     mealType,
     source: b.source,
@@ -629,7 +635,7 @@ const daysBetween = (from: string, to: string) => (Date.parse(`${to}T00:00:00Z`)
  */
 async function kitchenAsk(deps: DishDeps, ctx: ClaraContext, input: Record<string, unknown>, wants?: string): Promise<ToolResult | null> {
   // The question's note names kitchen_update, which is not there with that skill switched off.
-  if (ctx.disabledSkills?.includes("kitchen")) return null;
+  if (!canAddFoods(ctx)) return null;
   const skip = input.skipKitchen === true;
   if (!deps.kitchen || (wants !== undefined && !skip)) return null;
   try {
@@ -731,7 +737,7 @@ export function makeDishHandlers(deps: DishDeps = prismaDeps) {
     return {
       ok: true,
       data: {
-        dish: dishForModel(built, ask.mealType, wants),
+        dish: dishForModel(ctx, built, ask.mealType, wants),
         levels: picture ? pictureForModel(picture) : levelsForModel(summary),
         ...levelsNote(summary, picture),
         ...(wants !== undefined ? { request: answersRequest(built, wants) ? requestAnsweredNote(wants) : requestNotMatchedNote(wants) } : {}),
@@ -796,7 +802,7 @@ export function makeDishHandlers(deps: DishDeps = prismaDeps) {
     return {
       ok: true,
       data: {
-        dishes: made.map(({ ask, b }) => dishForModel(b, ask.mealType)),
+        dishes: made.map(({ ask, b }) => dishForModel(ctx, b, ask.mealType)),
         alreadyLogged: PLANNED_MEALS.filter((m) => loggedSet.has(m)),
         couldNotFill: asks.filter((_, i) => built[i] === null).map((a) => a.mealType),
         levels: picture ? pictureForModel(picture) : levelsForModel(summary),

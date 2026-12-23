@@ -66,30 +66,19 @@ export const KITCHEN_DEFAULTS: Readonly<Record<string, string>> = {
 
 const MAX_OPTIONS = 6;
 
-export interface KitchenMatch {
-  matched: { said: string; row: CatalogRow }[];
+export interface KitchenMatch<R = CatalogRow> {
+  matched: { said: string; row: R }[];
   /** Words that could be more than one food: nothing is saved until they say which. */
   unclear: { said: string; options: string[] }[];
   notFound: string[];
 }
 
-/** The row with the very name they said. */
-const sameNamed = <R extends { name: string }>(said: string, rows: readonly R[]) => rows.find((r) => nameOf(r.name) === nameOf(said));
-
-/** The one food among `rows` that a name means: the same name, or the only one that is it. null when none or several are. */
-export function onlyFoodFor<R extends { name: string }>(said: string, rows: readonly R[]): R | null {
-  const same = sameNamed(said, rows);
-  if (same) return same;
-  const is = rows.filter((r) => homeFoodMatches(r.name, said));
-  return is.length === 1 ? is[0] : null;
-}
-
 /** Which catalog food each said name means. A food said twice is matched once. */
-export function matchKitchen(names: readonly string[], rows: readonly CatalogRow[]): KitchenMatch {
-  const out: KitchenMatch = { matched: [], unclear: [], notFound: [] };
+export function matchKitchen<R extends { id: string; name: string }>(names: readonly string[], rows: readonly R[]): KitchenMatch<R> {
+  const out: KitchenMatch<R> = { matched: [], unclear: [], notFound: [] };
   const seen = new Set<string>();
   const used = new Set<string>();
-  const take = (said: string, row: CatalogRow) => {
+  const take = (said: string, row: R) => {
     if (used.has(row.id)) return;
     used.add(row.id);
     out.matched.push({ said, row });
@@ -98,7 +87,7 @@ export function matchKitchen(names: readonly string[], rows: readonly CatalogRow
     const key = nameOf(said);
     if (seen.has(key)) continue;
     seen.add(key);
-    const same = sameNamed(said, rows);
+    const same = rows.find((r) => nameOf(r.name) === key);
     if (same) {
       take(said, same);
       continue;
