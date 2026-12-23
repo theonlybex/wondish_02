@@ -145,6 +145,17 @@ export function homeRuleOn(kept: KeptFoods, rules: Pick<DishRules, "cookFromHome
   return rules.cookFromHome && (kept.proteinNames.length > 0 || kept.atHome.length > 0);
 }
 
+const DRY = /\b(dried|ground)\b/i;
+const FRESH = /\bfresh\b/i;
+
+// Much stricter than homeFoodMatches: unticking one basic must not take away its neighbours
+// ("cayenne pepper" is not "pepper", "ground ginger" is not ginger, fresh basil is not the jar).
+function isLacked(lack: string, name: string): boolean {
+  if (DRY.test(lack) && !DRY.test(name)) return false;
+  if (FRESH.test(lack) ? DRY.test(name) : FRESH.test(name)) return false;
+  return homeFoodMatches(lack, name) && homeFoodMatches(name, lack);
+}
+
 /** Ingredient names that are neither at home nor open, in the dish's order. */
 export function homeBreak(a: {
   ingredients: readonly string[];
@@ -157,7 +168,7 @@ export function homeBreak(a: {
   const breaks = a.ingredients.filter((name) => {
     if (!name.trim()) return false;
     if (home.some((have) => homeFoodMatches(have, name))) return false;
-    if (a.lacks?.some((lack) => homeFoodMatches(lack, name))) return true;
+    if (a.lacks?.some((lack) => isLacked(lack, name))) return true;
     return !open.some((have) => homeFoodMatches(have, name));
   });
   return [...new Set(breaks)];

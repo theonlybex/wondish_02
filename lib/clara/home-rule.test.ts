@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { KITCHEN_BASICS } from "@/lib/kitchen-basics";
 import { homeFoodMatches, homeBreak, homeRuleOn, openFoods, OPEN_EXTRA } from "./home-rule";
 
 const kept = { proteinKeys: ["chicken"], proteinNames: ["Boneless chicken breasts"], atHome: ["Spinach", "Roma tomatoes", "Whole milk", "Corn", "Jasmine rice"], favorites: [] };
@@ -124,4 +125,16 @@ test("bone, skin and sea are words of their own", () => {
   assert.equal(homeFoodMatches("Cucumber", "sea cucumber"), false);
   assert.equal(homeFoodMatches("Boneless chicken breasts", "bone-in skin-on chicken breast"), true);
   assert.deepEqual(homeBreak({ ingredients: ["sea salt", "hot water"], kept, basics: [] }), []);
+});
+
+test("a lacked basic is only that food, said the same way", () => {
+  const without = (key: string, ingredients: string[]) =>
+    homeBreak({ ingredients, kept, basics: [], lacks: KITCHEN_BASICS.find((b) => b.key === key)!.names });
+  assert.deepEqual(without("cayenne", ["pepper", "salt and pepper", "cayenne pepper"]), ["cayenne pepper"]);
+  assert.deepEqual(without("red-pepper-flakes", ["pepper", "salt and pepper", "red pepper flakes"]), ["red pepper flakes"]);
+  assert.deepEqual(without("basil", ["fresh basil", "dried basil"]), ["dried basil"]);
+  assert.deepEqual(without("parsley", ["fresh parsley", "dried parsley"]), ["dried parsley"]);
+  assert.deepEqual(without("ground-ginger", ["fresh ginger", "ginger", "ground ginger"]), ["ground ginger"]);
+  assert.deepEqual(without("vegetable-oil", ["oil", "cooking oil", "vegetable oil"]), ["vegetable oil"]);
+  assert.deepEqual(without("cumin", ["cumin", "ground cumin"]), ["cumin", "ground cumin"]);
 });

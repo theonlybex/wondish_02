@@ -10,7 +10,7 @@ import { toFridgeItem } from "@/lib/clara/dish-output";
 import type { AskSteer } from "@/lib/clara/dish-brain";
 import { builtOn } from "@/lib/clara/dish-protein";
 import { judgeDish, keepWayOfCooking, undercookedPulse } from "@/lib/clara/dish-judge";
-import { fromHomeLine } from "@/lib/clara/protein-rule";
+import { fromHomeLine, proteinRuleApplies } from "@/lib/clara/protein-rule";
 import { homeBreak, homeRuleOn } from "@/lib/clara/home-rule";
 import { KITCHEN_BASICS } from "@/lib/kitchen-basics";
 import { ruleMinutesFor } from "@/lib/clara/dish-rules";
@@ -227,8 +227,11 @@ export function judgeGated(gated: FridgeRecipe, ask: DishAsk, person: Person, st
   const needs = !ask.swap && homeRuleOn(person.brain.kept, person.brain.rules)
     ? homeBreak({ ingredients: names, kept: person.brain.kept, basics: person.brain.basics, lacks: lackedBasics(person) })
     : [];
-  // The protein switches allow some proteins that are not at home: named as needed, not held against the dish.
-  const allowedProtein = built !== null && needs.includes(built.name) && !verdict.reasons.some((x) => x.startsWith("protein:"));
+  // The protein switches allow some proteins that are not at home: named as needed, not held against
+  // the dish. Where the rule had nothing to say (no protein at home) nothing allowed it, so it counts.
+  const proteinAllowed = !person.brain.rules.onlyHomeProteins ||
+    (proteinRuleApplies(person.brain.home, ask.wants) && !verdict.reasons.some((x) => x.startsWith("protein:")));
+  const allowedProtein = built !== null && needs.includes(built.name) && proteinAllowed;
   return { recipe: r, verdict, fromHome, needs, homeMisses: needs.length - (allowedProtein ? 1 : 0) };
 }
 

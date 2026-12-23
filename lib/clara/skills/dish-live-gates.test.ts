@@ -22,7 +22,7 @@ const CATALOG: { name: string; allergenGroups: string[] }[] = [
   { name: "boneless chicken breasts", allergenGroups: [] },
   { name: "ground beef", allergenGroups: [] },
   { name: "feta", allergenGroups: [] },
-  { name: "eggs", allergenGroups: [] },
+  { name: "large eggs", allergenGroups: [] },
 ];
 const ing = (name: string, quantity: number, unit: string) => ({
   quantity, unit, ingredient: { name, allergenGroups: CATALOG.find((c) => c.name === name)?.allergenGroups ?? [] },
@@ -835,10 +835,30 @@ test("needs: no needs when the rule is off, or nothing is marked", async () => {
 
 test("needs: a protein the switches allow is named but is not a miss", async () => {
   const tofu = plate("Tofu Spinach Rice", { name: "tofu", quantity: 180, unit: "g" }, "Heat the olive oil in a pan and cook the tofu for 8 minutes.");
-  assert.deepEqual(await needsOf([tofu], ["eggs", "spinach", "brown rice"]), [{ needs: ["tofu"], homeMisses: 0 }]);
+  assert.deepEqual(await needsOf([tofu], ["large eggs", "spinach", "brown rice"]), [{ needs: ["tofu"], homeMisses: 0 }]);
 });
 
 test("needs: an exchange is not judged against the kitchen", async () => {
   const swap = { dish: "Chicken Rice", from: "kale", ingredients: ["kale"], steps: [], calories: 480, others: [] };
   assert.deepEqual(await needsOf([chickenPlate(BROCCOLI)], KITCHEN, { swap }), [{ needs: [], homeMisses: 0 }]);
+});
+
+test("needs: unticking cayenne does not take away pepper", async () => {
+  missingStaples = ["cayenne"];
+  try {
+    assert.deepEqual(await needsOf([chickenPlate([{ name: "pepper", quantity: 0.25, unit: "teaspoon" }])], KITCHEN), [{ needs: [], homeMisses: 0 }]);
+  } finally {
+    missingStaples = [];
+  }
+});
+
+test("needs: with no protein at home the chicken is a miss, unless they let meat they lack in", async () => {
+  const home = ["spinach", "brown rice"];
+  assert.deepEqual(await needsOf([chickenPlate()], home), [{ needs: ["chicken breast"], homeMisses: 1 }]);
+  patientRules = { switches: { onlyHomeProteins: false } };
+  try {
+    assert.deepEqual(await needsOf([chickenPlate()], home), [{ needs: ["chicken breast"], homeMisses: 0 }]);
+  } finally {
+    patientRules = null;
+  }
 });
