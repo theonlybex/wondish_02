@@ -100,3 +100,28 @@ test("open foods do not cover their namesakes", () => {
   const ingredients = ["shea butter", "cocoa butter", "rose water", "tonic water", "lime leaves"];
   assert.deepEqual(homeBreak({ ingredients, kept, basics }), ingredients);
 });
+
+test("a cut, sized, counted or hot pepper is the vegetable", () => {
+  const vegetables = [
+    "1 pepper, diced", "chopped pepper", "sliced pepper", "1 large pepper, chopped", "hot pepper", "2 peppers",
+    "1 pepper", "half a pepper", "sweet pepper", "chili pepper", "1 red pepper",
+  ];
+  const basics = ["cayenne pepper", "crushed red pepper"];
+  assert.deepEqual(homeBreak({ ingredients: vegetables, kept, basics }), vegetables);
+  assert.equal(homeFoodMatches("Bell peppers", "1 pepper, diced"), true);
+});
+test("pepper written as the spice stays open", () => {
+  const spices = [
+    "pepper", "1/4 teaspoon pepper", "½ tsp black pepper", "a pinch of black pepper", "freshly ground black pepper",
+    "salt and pepper", "pepper to taste", "cayenne pepper", "crushed red pepper",
+  ];
+  assert.deepEqual(homeBreak({ ingredients: spices, kept, basics: ["cayenne pepper", "crushed red pepper"] }), []);
+});
+test("bone, skin and sea are words of their own", () => {
+  assert.equal(homeFoodMatches("Chicken", "chicken bone"), false);
+  assert.equal(homeFoodMatches("Chicken", "chicken skin"), false);
+  assert.equal(homeFoodMatches("Sausage", "sausage skin"), false);
+  assert.equal(homeFoodMatches("Cucumber", "sea cucumber"), false);
+  assert.equal(homeFoodMatches("Boneless chicken breasts", "bone-in skin-on chicken breast"), true);
+  assert.deepEqual(homeBreak({ ingredients: ["sea salt", "hot water"], kept, basics: [] }), []);
+});

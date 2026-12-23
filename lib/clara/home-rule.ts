@@ -27,7 +27,7 @@ const DROPPED = new Set([
   "lb", "pound", "pinch", "dash", "handful", "can", "bunch", "slice", "piece", "sprig", "stalk", "head", "cube",
   "fresh", "freshly", "dried", "chopped", "diced", "minced", "sliced", "grated", "shredded", "crumbled",
   "cracked", "ground", "peeled", "finely", "thinly", "roughly", "whole", "grain", "large", "small", "medium",
-  "baby", "boneless", "skinless", "bone", "skin", "in", "on", "raw", "cooked", "frozen", "canned", "tinned",
+  "baby", "boneless", "skinless", "in", "on", "raw", "cooked", "frozen", "canned", "tinned",
   "ripe", "extra", "virgin", "unsalted", "low", "sodium", "organic", "roma", "cherry", "yellow", "red",
   "white", "green", "jasmine", "basmati", "yukon", "gold", "russet", "clove", "leaf", "floret",
   "for", "garnish", "serving", "to", "taste", "optional", "of", "and", "the", "a",
@@ -36,9 +36,32 @@ const DROPPED = new Set([
 // Extra words an ingredient may carry and still be the food at home. Any other
 // extra word ("powdered", "preserved", "wild") is taken to make it another food.
 const HARMLESS = new Set([
-  "all", "purpose", "kosher", "sea", "table", "plain", "lean", "salted", "melted", "softened", "toasted",
-  "cooking", "tap", "boiling", "hot", "warm", "cold",
+  "all", "purpose", "kosher", "table", "plain", "lean", "salted", "melted", "softened", "toasted",
+  "cooking", "tap", "boiling", "warm", "cold",
 ]);
+
+// "pepper" is the spice only when nothing but these words surrounds it. A cut, a size, a colour or a
+// bare count means the vegetable.
+const MEASURES = new Set(["tsp", "teaspoon", "tbsp", "tablespoon", "pinch", "dash", "g", "gram"]);
+const SPICE_WORDS = new Set([
+  ...MEASURES, "black", "white", "ground", "cracked", "freshly", "coarse", "coarsely", "fine", "finely",
+  "salt", "kosher", "and", "to", "taste", "for", "seasoning", "serving", "optional",
+]);
+
+/** `words` are the name's words without the numbers; `counted` says it had one. */
+function writtenAsSpice(words: string[], counted: boolean): boolean {
+  const measured = words.some((w) => MEASURES.has(singularize(w)));
+  if (counted && !measured) return false;
+  // "cayenne pepper" and "crushed red pepper" are jars too.
+  const jar = words.includes("cayenne") || words.includes("crushed");
+  return words.every(
+    (w) =>
+      w === "pepper" ||
+      SPICE_WORDS.has(singularize(w)) ||
+      (measured && (w === "a" || w === "of")) ||
+      (jar && (w === "cayenne" || w === "crushed" || w === "red")),
+  );
+}
 
 // Kept off the more specific side too: "coconut milk" at home is not "milk".
 const CHANGES_THE_FOOD = new Set([
@@ -65,7 +88,7 @@ const ANY_KIND = new Set(["stock", "broth", "bouillon"]);
 
 const CHEESES = new Set(["parmesan", "cheddar", "mozzarella", "feta"]);
 
-interface Food { head: string; modifiers: Set<string>; plural: boolean }
+interface Food { head: string; modifiers: Set<string>; spice: boolean }
 
 /** The food a name means: its last word (the head) and the words before it. */
 function parse(name: string): Food | null {
@@ -73,9 +96,12 @@ function parse(name: string): Food | null {
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .toLowerCase()
+    .replace(/\b(?:bone[- ]in|skin[- ]on)\b/g, " ")
+    .replace(/\b(?:sea salt|hot water)\b/g, (m) => m.split(" ")[1])
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .replace(/\bjuice (?:and zest )?of (?:(?:a|an|one|half|\d+) )*(\p{L}+)/u, "$1 juice");
-  const raw = plain.split(" ").filter((w) => w && !/^\d/.test(w));
+  const split = plain.split(" ").filter(Boolean);
+  const raw = split.filter((w) => !/^\p{N}/u.test(w));
   const all = raw.map((w) => (w === "leaves" ? "leaf" : singularize(w)));
   const isLeafFood = (i: number) => all[i] === "leaf" && LEAF_IS_THE_FOOD.has(all[i - 1]);
   let words = all.filter((t, i) => !DROPPED.has(t) || isLeafFood(i));
@@ -97,7 +123,7 @@ function parse(name: string): Food | null {
     for (const t of all) if (t !== head && TELLS_APART[head]?.includes(t)) modifiers.add(t);
   }
   if (head === "pepper") modifiers.delete("salt"); // "salt and pepper"
-  return { head, modifiers, plural: raw.includes("peppers") };
+  return { head, modifiers, spice: writtenAsSpice(raw, raw.length < split.length) };
 }
 
 /** Is `ingredient` the food `have`? `have` may be more specific, `ingredient` may not. */
@@ -106,10 +132,12 @@ export function homeFoodMatches(have: string, ingredient: string): boolean {
   const b = parse(ingredient);
   if (!a || !b || a.head !== b.head) return false;
   if (a.modifiers.size === 0 && ANY_KIND.has(a.head)) return true;
-  // "peppers" are the vegetable, so only a bell pepper at home answers for them, never the spice.
-  if (b.head === "pepper" && b.plural && b.modifiers.size === 0) return a.modifiers.has("bell");
+  // A pepper vegetable is never answered by a spice; unnamed, it means a bell pepper.
+  if (b.head === "pepper" && !b.spice) {
+    if (a.spice) return false;
+    if (b.modifiers.size === 0) return a.modifiers.has("bell");
+  }
   if ([...a.modifiers].some((t) => CHANGES_THE_FOOD.has(t) && !b.modifiers.has(t))) return false;
-  if (b.head === "pepper" && b.plural && !a.modifiers.has("bell")) return false;
   return [...b.modifiers].every((t) => a.modifiers.has(t) || HARMLESS.has(t));
 }
 
