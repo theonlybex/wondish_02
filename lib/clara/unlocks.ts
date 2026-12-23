@@ -18,7 +18,7 @@ export function buildUnlocks(a: {
   basics: readonly string[];
   /** Kitchen basics they unticked (homeChecker). */
   lacks?: readonly string[];
-  /** Catalog ids already on the basket. */
+  /** Catalog ids already on the basket, or taken off it this week. */
   listed: ReadonlySet<string>;
 }): BasketUnlock[] {
   const open = openFoods(a.basics);

@@ -137,13 +137,15 @@ export async function basketFor(patientId: string, today: string, ask: BasketAsk
 
   const basket = buildBasket({ rows, atHomeIds: marks.atHomeIds, week: person.brain.week, picture: person.brain.picture, dishes, settings, edits: ask.edits, weekStart });
   if (fromHome) {
+    const swappedOut = new Set(ask.skippedDishes);
     basket.unlocks = buildUnlocks({
-      recipes: usable.map((r) => ({ name: r.name, ingredientNames: r.ingredients.map((ri) => ri.ingredient.name) })),
+      recipes: usable.filter((r) => !swappedOut.has(r.id)).map((r) => ({ name: r.name, ingredientNames: r.ingredients.map((ri) => ri.ingredient.name) })),
       rows,
       kept: person.brain.kept,
       basics: person.brain.basics,
       lacks: lackedBasics(person),
-      listed: new Set(basket.aisles.flatMap((s) => s.items.map((i) => i.id))),
+      // A food they took off this week is not offered straight back.
+      listed: new Set([...basket.aisles.flatMap((s) => s.items.map((i) => i.id)), ...ask.edits.removed]),
     });
   }
   // What they may mark as bought: the catalog foods shown to them, and what this basket lists.

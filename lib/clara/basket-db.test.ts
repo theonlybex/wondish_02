@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { NO_EDITS, DEFAULT_SETTINGS } from "./basket";
 
 const PEANUT = "BIG9-PEANUT";
-const FOODS = ["Jasmine rice", "Kale", "Carrots", "Celery", "Zucchini", "Spinach"];
+const FOODS = ["Jasmine rice", "Kale", "Carrots", "Celery", "Zucchini", "Spinach", "Asparagus"];
 
 const dinner = (id: string, name: string, ...foods: string[]) => ({
   id, name, steps: ["Cook everything together until tender.", "Serve warm."], calories: 400, protein: 12, carbs: 60, fat: 7, fiber: 6, sodium: null,
@@ -19,6 +19,8 @@ const LIBRARY = [
   // Not for this person: an allergen they have, and a food their own rule rules out.
   dinner("peanut", "Zucchini Peanut Rice", "zucchini", "peanut butter"),
   dinner("spinach", "Spinach Rice", "spinach"),
+  // Two foods short, one of them ruled out: the asparagus must not be offered for it.
+  dinner("both", "Spinach Asparagus Rice", "spinach", "asparagus"),
 ];
 
 let claraRules: unknown = null;
@@ -60,8 +62,8 @@ before(async () => {
 });
 
 const rules = (cookFromHome: boolean) => ({ switches: { cookFromHome }, mine: [{ id: "1", text: "No spinach", on: true }] });
-const basket = async (dinners: number) =>
-  (await db.basketFor("p1", "2026-12-23", { settings: { ...DEFAULT_SETTINGS, dinners }, edits: NO_EDITS, keptDishes: [], skippedDishes: [] }))!.basket;
+const basket = async (dinners: number, ask: { removed?: string[]; skippedDishes?: string[] } = {}) =>
+  (await db.basketFor("p1", "2026-12-23", { settings: { ...DEFAULT_SETTINGS, dinners }, edits: { ...NO_EDITS, removed: ask.removed ?? [] }, keptDishes: [], skippedDishes: ask.skippedDishes ?? [] }))!.basket;
 
 // First: the pool is kept in memory once read.
 test("cooking from home off, no dinners: no unlocks key and the library is not read", async () => {
@@ -73,8 +75,8 @@ test("cooking from home off, no dinners: no unlocks key and the library is not r
 test("cooking from home on: the basket says which foods open more dinners, even with no dinners asked", async () => {
   claraRules = rules(true);
   const out = await basket(0);
-  // Carrots are already on the basket (a variety food), so they are not offered twice. Zucchini and
-  // spinach open only dinners their diet or their rule rules out.
+  // Carrots are already on the basket (a variety food), so they are not offered twice. Zucchini,
+  // spinach and asparagus open only dinners their diet or their rule rules out.
   assert.deepEqual(out.aisles.flatMap((s) => s.items.map((i) => i.name)), ["Carrots"]);
   assert.deepEqual(out.unlocks, [
     { id: "Celery", name: "Celery", opens: 1, dishes: ["Celery Rice"], within: 2 },
@@ -98,4 +100,14 @@ test("nothing marked at home: no unlocks key", async () => {
   atHome = [];
   assert.ok(!("unlocks" in (await basket(2))));
   atHome = ["Jasmine rice"];
+});
+
+test("a dinner they swapped out this week is not a reason to buy anything", async () => {
+  claraRules = rules(true);
+  assert.deepEqual((await basket(0, { skippedDishes: ["kale"] })).unlocks!.map((u) => u.name), ["Celery"]);
+});
+
+test("a food they took off the basket this week does not come back as an unlock", async () => {
+  claraRules = rules(true);
+  assert.deepEqual((await basket(0, { removed: ["Celery"] })).unlocks!.map((u) => u.name), ["Kale"]);
 });
