@@ -355,6 +355,8 @@ const only = process.env.SIM_ONLY?.split("|").map((x) => x.trim());
   const live = dishMod.liveDishDeps;
   const handlers = dishMod.makeDishHandlers({
     ...live,
+    // Some people here mark nothing at home: without this the tool asks about their kitchen instead of making a dish.
+    kitchen: undefined,
     get budgetMs() { return live.budgetMs; },
     generate: (c: any, a: any, o: any = {}) => {
       seenAsk = a;
