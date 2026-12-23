@@ -15,11 +15,55 @@ export const OPEN_EXTRA: readonly string[] = [
   "stock", "broth", "bouillon", "flour", "sugar", "cornstarch",
 ];
 
+// The rest of what the prompt lets the model use (./skills/dish/prompt.ts): herbs, spices, sauces,
+// condiments, oils and vinegar. No vegetable, fruit, grain, dairy food, nut or protein belongs here.
+export const OPEN_SEASONINGS: readonly string[] = [
+  // Herbs
+  "herbs", "mixed herbs", "basil", "Thai basil", "chives", "cilantro", "dill", "lemongrass", "marjoram", "mint", "oregano",
+  "parsley", "rosemary", "sage", "tarragon", "thyme",
+  // Spices
+  "allspice", "bay leaf", "caraway seeds", "cardamom", "cardamom pods", "cayenne", "celery salt", "celery seeds", "cinnamon",
+  "cloves", "coriander", "cumin", "fennel seeds", "fenugreek", "Chinese five spice", "Chinese five spice powder", "garam masala", "garlic salt",
+  "ginger", "gochugaru", "mustard powder", "mustard seeds", "nutmeg", "paprika", "saffron", "star anise", "sumac", "turmeric",
+  "white pepper", "za'atar", "zaatar", "Cajun seasoning", "Italian seasoning", "Old Bay seasoning", "taco seasoning",
+  // Sauces and condiments
+  "barbecue sauce", "BBQ sauce", "buffalo sauce", "chili garlic sauce", "chili sauce", "coconut aminos", "dark soy sauce",
+  "fish sauce", "garlic paste", "ginger paste", "gochujang", "harissa", "harissa paste", "hoisin", "hoisin sauce", "horseradish",
+  "hot sauce", "light soy sauce", "mayo", "mirin", "miso", "miso paste", "mustard", "honey mustard", "oyster sauce", "ponzu",
+  "salsa", "sambal", "sambal oelek", "steak sauce", "sweet chili sauce", "Tabasco", "tahini", "tamari", "teriyaki",
+  "teriyaki sauce", "wasabi", "Worcestershire", "Worcestershire sauce",
+  // Oils and vinegar ("vinegar" is any vinegar, see ANY_KIND)
+  "oil", "cooking spray", "chili oil", "coconut oil", "corn oil", "grapeseed oil", "neutral oil", "peanut oil", "sesame oil",
+  "sunflower oil", "vegetable oil", "vinegar",
+  // Citrus, for its juice, zest or a wedge
+  "lemon zest", "lemon peel", "lemon wedges", "lime zest", "lime peel", "lime wedges",
+  // Baking and sweetening
+  "baking powder", "baking soda", "honey", "molasses", "powdered sugar", "vanilla",
+];
+
 export function openFoods(basics: readonly string[]): string[] {
   const keys: readonly string[] = OPEN_CATEGORY_KEYS;
   const catalog = INGREDIENT_CATALOG.filter((c) => keys.includes(c.key)).flatMap((c) => c.items);
-  return [...catalog, ...OPEN_EXTRA, ...basics];
+  return [...catalog, ...OPEN_EXTRA, ...OPEN_SEASONINGS, ...basics];
 }
+
+// Two names for one food: written the second way before anything is compared.
+const SYNONYMS: readonly [RegExp, string][] = [
+  [/\b(?:red )?chill?[ie] flakes\b/g, "red pepper flakes"],
+  [/\b(cumin|coriander) seeds?\b/g, "$1"],
+  [/\bcinnamon sticks?\b/g, "cinnamon"],
+  [/\b(?:scallions?|(?:spring|salad) onions?)\b/g, "green onion"],
+  [/\bitalian herbs?\b/g, "italian seasoning"],
+  [/\brapeseed oil\b/g, "canola oil"],
+];
+
+// Words that say nothing new about this one food, though they do about others.
+const SAME_FOOD: Record<string, readonly string[]> = {
+  flake: ["crushed", "hot"],
+  garlic: ["crushed", "pressed", "granulated"],
+  paprika: ["sweet", "hot", "hungarian"],
+  salt: ["flaky", "coarse", "fine", "himalayan", "pink"],
+};
 
 // Words that say how much, or how it is prepared or served, not which food it is.
 const DROPPED = new Set([
@@ -70,11 +114,12 @@ const CHANGES_THE_FOOD = new Set([
   "vegetable", "fish", "cream", "sour",
 ]);
 
-// Words dropped everywhere else that do tell one bean, pepper or tomato from another.
+// Words dropped everywhere else that do tell one bean, pepper, tomato or onion from another.
 const TELLS_APART: Record<string, readonly string[]> = {
   bean: ["red", "white", "green", "yellow"],
   pepper: ["red", "white", "green", "yellow", "cherry"],
   tomato: ["red", "white", "green", "yellow", "dried"],
+  onion: ["green"],
 };
 
 // Some foods are named by a word that only describes others.
@@ -83,16 +128,22 @@ const ALSO_A_FOOD = new Set(["cherry", "clove"]);
 // Here the leaf is not the plant's usual food: lime leaves are not limes.
 const LEAF_IS_THE_FOOD = new Set(["lime", "lemon", "curry", "fig", "grape", "banana"]);
 
-// Stock and broth are open whatever they are made from.
-const ANY_KIND = new Set(["stock", "broth", "bouillon"]);
+// Stock, broth and vinegar are open whatever they are made from.
+const ANY_KIND = new Set(["stock", "broth", "bouillon", "vinegar"]);
 
 const CHEESES = new Set(["parmesan", "cheddar", "mozzarella", "feta"]);
 
-interface Food { head: string; modifiers: Set<string>; spice: boolean }
+interface Food {
+  head: string;
+  modifiers: Set<string>;
+  spice: boolean;
+  /** Something kept in or served with the head ("herring in vinegar"). */
+  within: boolean;
+}
 
 /** The food a name means: its last word (the head) and the words before it. */
 function parse(name: string): Food | null {
-  const plain = name
+  let plain = name
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .toLowerCase()
@@ -100,11 +151,15 @@ function parse(name: string): Food | null {
     .replace(/\b(?:sea salt|hot water)\b/g, (m) => m.split(" ")[1])
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .replace(/\bjuice (?:and zest )?of (?:(?:a|an|one|half|\d+) )*(\p{L}+)/u, "$1 juice");
+  for (const [said, food] of SYNONYMS) plain = plain.replace(said, food);
   const split = plain.split(" ").filter(Boolean);
   const raw = split.filter((w) => !/^\p{N}/u.test(w));
-  const all = raw.map((w) => (w === "leaves" ? "leaf" : singularize(w)));
+  // "mustard greens" are a food of their own, not green mustard.
+  const all = raw.map((w) => (w === "leaves" ? "leaf" : w === "greens" ? w : singularize(w)));
   const isLeafFood = (i: number) => all[i] === "leaf" && LEAF_IS_THE_FOOD.has(all[i - 1]);
-  let words = all.filter((t, i) => !DROPPED.has(t) || isLeafFood(i));
+  // "cherry" is a size of tomato and nothing else: cherry juice is not juice.
+  const isCherry = (t: string) => t === "cherry" && !all.includes("tomato");
+  let words = all.filter((t, i) => !DROPPED.has(t) || isLeafFood(i) || isCherry(t));
   if (words.length === 0) words = all.filter((t) => ALSO_A_FOOD.has(t)).slice(-1);
   // "parmesan cheese", "salmon fillet" and "jalapeno pepper" mean the word before.
   const last = words[words.length - 1];
@@ -118,12 +173,14 @@ function parse(name: string): Food | null {
   const head = words.pop();
   if (head === undefined) return null;
   const modifiers = new Set(words);
+  for (const t of SAME_FOOD[head] ?? []) modifiers.delete(t);
   // A bell pepper is one food in every colour.
   if (!(head === "pepper" && modifiers.has("bell"))) {
     for (const t of all) if (t !== head && TELLS_APART[head]?.includes(t)) modifiers.add(t);
   }
   if (head === "pepper") modifiers.delete("salt"); // "salt and pepper"
-  return { head, modifiers, spice: writtenAsSpice(raw, raw.length < split.length) };
+  const within = raw.slice(1).some((w) => w === "in" || w === "with");
+  return { head, modifiers, spice: writtenAsSpice(raw, raw.length < split.length), within };
 }
 
 /** Is `ingredient` the food `have`? `have` may be more specific, `ingredient` may not. */
@@ -131,7 +188,7 @@ export function homeFoodMatches(have: string, ingredient: string): boolean {
   const a = parse(have);
   const b = parse(ingredient);
   if (!a || !b || a.head !== b.head) return false;
-  if (a.modifiers.size === 0 && ANY_KIND.has(a.head)) return true;
+  if (a.modifiers.size === 0 && ANY_KIND.has(a.head)) return !b.within;
   // A pepper vegetable is never answered by a spice; unnamed, it means a bell pepper.
   if (b.head === "pepper" && !b.spice) {
     if (a.spice) return false;

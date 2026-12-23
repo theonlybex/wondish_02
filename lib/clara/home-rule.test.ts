@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { KITCHEN_BASICS } from "@/lib/kitchen-basics";
-import { homeFoodMatches, homeBreak, homeRuleOn, openFoods, OPEN_EXTRA } from "./home-rule";
+import { homeFoodMatches, homeBreak, homeRuleOn, openFoods, OPEN_EXTRA, OPEN_SEASONINGS } from "./home-rule";
 
 const kept = { proteinKeys: ["chicken"], proteinNames: ["Boneless chicken breasts"], atHome: ["Spinach", "Roma tomatoes", "Whole milk", "Corn", "Jasmine rice"], favorites: [] };
 const basics = ["olive oil", "butter", "salt"];
@@ -137,4 +137,47 @@ test("a lacked basic is only that food, said the same way", () => {
   assert.deepEqual(without("ground-ginger", ["fresh ginger", "ginger", "ground ginger"]), ["ground ginger"]);
   assert.deepEqual(without("vegetable-oil", ["oil", "cooking oil", "vegetable oil"]), ["vegetable oil"]);
   assert.deepEqual(without("cumin", ["cumin", "ground cumin"]), ["cumin", "ground cumin"]);
+});
+
+// ─── the seasonings the prompt allows (final review, 2026-12) ───────────────
+
+const NOTHING = { proteinKeys: [], proteinNames: [], atHome: [], favorites: [] };
+const missing = (ingredients: string[], lacks?: string[]) => homeBreak({ ingredients, kept: NOTHING, basics: [], lacks });
+
+test("every seasoning the prompt allows is open with nothing at home", () => {
+  const seasonings = [
+    // herbs
+    "chives", "mint", "Thai basil", "sage", "tarragon", "scallions", "spring onions", "dill", "rosemary", "fresh mint leaves", "dried sage",
+    // spices
+    "coriander", "ground coriander", "garam masala", "cardamom", "cloves", "ground cloves", "allspice", "chili flakes", "red chilli flakes",
+    "white pepper", "cumin seeds", "turmeric", "nutmeg", "bay leaf", "mustard seeds", "five spice", "Chinese five-spice powder", "za'atar",
+    "sumac", "sweet paprika", "dried oregano", "cinnamon stick",
+    // sauces and condiments
+    "fish sauce", "oyster sauce", "hoisin", "hoisin sauce", "Worcestershire", "Worcestershire sauce", "hot sauce", "tahini", "tamari", "teriyaki",
+    "teriyaki sauce", "salsa", "mayo", "miso", "white miso paste", "harissa", "gochujang", "sambal", "sambal oelek", "barbecue sauce", "BBQ sauce",
+    "mustard", "yellow mustard", "whole grain mustard",
+    // the rest
+    "lemon zest", "lemon wedges", "lime zest", "lime wedges", "coconut oil", "sesame oil", "vegetable oil", "white wine vinegar", "sherry vinegar",
+    "vinegar", "malt vinegar", "vanilla", "vanilla extract", "baking powder", "baking soda", "honey", "crushed garlic",
+  ];
+  assert.deepEqual(missing(seasonings), []);
+  for (const s of OPEN_SEASONINGS) assert.deepEqual(missing([s]), [], s);
+});
+test("the open seasonings let no other food through", () => {
+  const foods = [
+    "mustard greens", "bell pepper", "coconut milk", "peanut butter", "coconut", "sesame seeds", "vanilla yogurt", "orange zest", "orange juice",
+    "cherry juice", "beans", "fish", "oysters", "apple sauce", "tomato paste", "fennel", "celery", "lemon curd", "mint chocolate", "dill pickles",
+    "oyster mushrooms", "herring in vinegar", "chicken in broth", "miso soup", "lime leaves", "potato wedges", "honeydew", "corn", "flaxseed",
+  ];
+  assert.deepEqual(missing(foods), foods);
+});
+test("a basic they lack stays closed though the seasonings list it, under its other names too", () => {
+  const without = (key: string, ingredients: string[]) => missing(ingredients, KITCHEN_BASICS.find((b) => b.key === key)!.names);
+  for (const b of KITCHEN_BASICS) assert.deepEqual(missing(b.names, b.names), b.names, b.key);
+  assert.deepEqual(without("red-pepper-flakes", ["chili flakes", "crushed red pepper flakes"]), ["chili flakes", "crushed red pepper flakes"]);
+  assert.deepEqual(without("cumin", ["cumin seeds"]), ["cumin seeds"]);
+  assert.deepEqual(without("paprika", ["sweet paprika"]), ["sweet paprika"]);
+  assert.deepEqual(without("cinnamon", ["cinnamon stick"]), ["cinnamon stick"]);
+  assert.deepEqual(without("italian-seasoning", ["Italian herbs"]), ["Italian herbs"]);
+  assert.deepEqual(without("vegetable-oil", ["rapeseed oil"]), ["rapeseed oil"]);
 });
