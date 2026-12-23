@@ -628,6 +628,8 @@ const daysBetween = (from: string, to: string) => (Date.parse(`${to}T00:00:00Z`)
  * they named is made without asking, and a failed read or write never stops a dish.
  */
 async function kitchenAsk(deps: DishDeps, ctx: ClaraContext, input: Record<string, unknown>, wants?: string): Promise<ToolResult | null> {
+  // The question's note names kitchen_update, which is not there with that skill switched off.
+  if (ctx.disabledSkills?.includes("kitchen")) return null;
   const skip = input.skipKitchen === true;
   if (!deps.kitchen || (wants !== undefined && !skip)) return null;
   try {

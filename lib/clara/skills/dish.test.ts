@@ -1724,6 +1724,18 @@ test("kitchen ask: a failed read or a failed skip write never stops the dish", a
   assert.equal(warned.filter((m) => m.includes("[clara-dish] kitchen")).length, 4);
 });
 
+test("kitchen ask: with the kitchen skill switched off the dish is made, for the note names its tool", async () => {
+  const off = { ...CTX, disabledSkills: ["kitchen"] };
+  const suggest = kitchenSpy();
+  const one = await makeDishHandlers(suggest.deps).suggest(off, { mealType: "dinner" });
+  assert.ok(one.ok && dishParts(one.parts).length === 1);
+  const plan = kitchenSpy();
+  const day = await makeDishHandlers(plan.deps).planToday(off, {});
+  assert.ok(day.ok && dishParts(day.parts).length === 3);
+  // Another skill off changes nothing.
+  assert.deepEqual(await makeDishHandlers(kitchenSpy().deps).suggest({ ...CTX, disabledSkills: ["plan"] }, { mealType: "dinner" }), ASKED);
+});
+
 test("kitchen ask: both dish tools take skipKitchen", () => {
   for (const t of dishSkill.tools.slice(0, 2)) {
     assert.equal((t.def.input_schema.properties.skipKitchen as { type: string }).type, "boolean", t.def.name);
