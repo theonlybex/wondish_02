@@ -252,3 +252,9 @@ test("names are remembered in a bounded way, and the answers survive its emptyin
   assert.deepEqual(check(["baby spinach", "broccoli"]), ["broccoli"]);
   assert.equal(homeFoodMatches("Spinach", "chopped baby spinach"), true);
 });
+
+test("tomato sauces and capers are open; tomatoes, tomato paste and pickles are not", () => {
+  assert.deepEqual(missing(["tomato sauce", "canned tomato sauce", "marinara", "marinara sauce", "passata", "tomato passata", "capers", "capers, drained"]), []);
+  const foods = ["tomatoes", "canned tomatoes", "diced tomatoes", "crushed tomatoes", "tomato paste", "tomato soup", "tomato juice", "sun-dried tomatoes", "pickles", "gherkins"];
+  assert.deepEqual(missing(foods), foods);
+});

@@ -27,7 +27,7 @@ export const OPEN_SEASONINGS: readonly string[] = [
   "ginger", "gochugaru", "mustard powder", "mustard seeds", "nutmeg", "paprika", "saffron", "star anise", "sumac", "turmeric",
   "white pepper", "za'atar", "zaatar", "Cajun seasoning", "Italian seasoning", "Old Bay seasoning", "taco seasoning",
   // Sauces and condiments
-  "barbecue sauce", "BBQ sauce", "buffalo sauce", "chili garlic sauce", "chili sauce", "coconut aminos", "dark soy sauce",
+  "tomato sauce", "marinara", "marinara sauce", "passata", "tomato passata", "capers", "barbecue sauce", "BBQ sauce", "buffalo sauce", "chili garlic sauce", "chili sauce", "coconut aminos", "dark soy sauce",
   "fish sauce", "garlic paste", "ginger paste", "gochujang", "harissa", "harissa paste", "hoisin", "hoisin sauce", "horseradish",
   "hot sauce", "light soy sauce", "mayo", "mirin", "miso", "miso paste", "mustard", "honey mustard", "oyster sauce", "ponzu",
   "salsa", "sambal", "sambal oelek", "steak sauce", "sweet chili sauce", "Tabasco", "tahini", "tamari", "teriyaki",
