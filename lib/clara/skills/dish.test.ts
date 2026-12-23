@@ -1100,7 +1100,9 @@ const ONLY = "- Use only these foods: ";
 const ONLY_WANTS = "- Apart from what they asked for, use only these foods: ";
 const ALSO = ". You may also use spices, dried and fresh herbs, sauces, condiments, oil, vinegar, onion, garlic, lemon, stock, flour and sugar.";
 // The sentences of the old at-home line that told the model to lean on the list.
-const LEAN = [/Build every dish mainly from what they have at home/, /use the closest at-home food/, /You may add a few common fresh ingredients/, /Use the at-home foods that make a good dish/, /At home:/];
+const LEAN = [/Build every dish mainly from what they have at home/, /use the closest at-home food/, /You may add a few common fresh ingredients/, /At home:/];
+// Not about leaning on the list: the judge still holds a dish to one starch.
+const ONE_STARCH = "- Use the at-home foods that make a good dish, not all of them at once: one starch (rice, potatoes, pasta or bread) per dish.";
 const MARKED: KeptFoods = { ...SALMON_AND_BEEF, atHome: ["Spinach", "Jasmine rice", 'Odd "food"\nhere'] };
 const MARKED_NAMES = "Salmon fillets, Ground beef, Spinach, Jasmine rice, Odd foodhere";
 
@@ -1120,6 +1122,14 @@ test("prompt: with a request, the foods line makes room for what they asked for"
   assert.equal(lineOf(p, ONLY_WANTS), `${ONLY_WANTS}${MARKED_NAMES}${ALSO}`);
   assert.equal(lineOf(p, ONLY), "");
   for (const old of LEAN) assert.doesNotMatch(p, old);
+});
+
+test("prompt: with the rule on, one starch per dish is asked for directly after the foods line", () => {
+  for (const ask of [DINNER, { ...DINNER, wants: "a stew" }]) {
+    const lines = dishSystemPrompt({ ...KEPT_BASE, ask, bannedNames: [], kept: MARKED }).split("\n");
+    const foods = lines.findIndex((l) => /use only these foods/i.test(l));
+    assert.equal(lines[foods + 1], ONE_STARCH);
+  }
 });
 
 test("prompt: 60 foods at home are all named", () => {

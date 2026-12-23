@@ -427,6 +427,8 @@ export function dishSystemPrompt(a: {
     // Local dishes. Not for an exchange, which keeps the dish it was.
     a.place && !ask.swap ? placeDishLine(a.place, meal) : ``,
     atHomeLine,
+    // The judge turns down a second starch, and a long list of foods invites one.
+    onlyHome ? `- Use the at-home foods that make a good dish, not all of them at once: one starch (rice, potatoes, pasta or bread) per dish.` : ``,
     basicsLine,
     favorites.length > 0
       ? `- These are their favourite foods; at least one of the dishes should feature one when it suits the meal: ${clean(favorites)}.`
