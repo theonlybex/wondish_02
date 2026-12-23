@@ -40,7 +40,7 @@ import { DISH_BUDGET_MS, pickDish, generateOne } from "./dish/pick";
 import { CANDIDATES, forbiddenWordsForPrompt, dishSystemPrompt } from "./dish/prompt";
 import { personWithout, type BrainRowsLoader, personFor, cached, CACHE_MS, catalogTokens } from "./dish/person";
 import { swapHandlersFor } from "./dish/swap";
-import { gateGeneratedDishes, fibreIsPlausible, underTimeRules, gateOne, judgeGated, steerFor, fewestMissingFirst } from "./dish/gate";
+import { gateGeneratedDishes, fibreIsPlausible, underTimeRules, gateOne, judgeGated, steerFor, fewestMissingFirst, makeableAtHome } from "./dish/gate";
 
 // The pieces of this file that have a job of their own live in ./dish/ (split 2026-11, no behaviour change).
 // Everything this file exported before is still exported from here.
@@ -313,19 +313,17 @@ export async function mealSuggestionNames(
   for (const mealType of meals) {
     const pool = await libraryPool(mealType);
     // proteinRule undefined = rankLibrary's default (the at-home protein rule on when it applies).
-    const nameFor = () =>
-      suggestionName(
-        rankLibrary(
-          pool,
-          { mealType, little: [], aLot: [], ...(localCuisines.length > 0 ? { localCuisines } : {}) },
-          { patient: person.patient, matchers: person.matchers, seed: `${patientId}|${today}|${mealType}`, kept: person.kept },
-          recent,
-          stepStatesAmount,
-        ),
-      );
+    const ranked = rankLibrary(
+      pool,
+      { mealType, little: [], aLot: [], ...(localCuisines.length > 0 ? { localCuisines } : {}) },
+      { patient: person.patient, matchers: person.matchers, seed: `${patientId}|${today}|${mealType}`, kept: person.kept },
+      recent,
+      stepStatesAmount,
+    );
     // Only a dish chat would serve too (owner, 2026-11-22): with nothing at-home-friendly the
-    // reminder goes out without a dish name, never naming a protein they do not have.
-    const name = nameFor();
+    // reminder goes out without a dish name, never naming a protein they do not have. Cooking from
+    // home, it names only a dish with nothing to buy: a reminder follows no request that would excuse one.
+    const name = suggestionName(makeableAtHome(ranked, person));
     if (name) out[mealType] = name;
   }
   return out;

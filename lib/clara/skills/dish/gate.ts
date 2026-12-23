@@ -242,8 +242,26 @@ function notAtHome(names: readonly string[], person: Person): string[] {
  * Stored recipes with the fewest foods missing at home first, rank order otherwise; unchanged when the
  * home rule is off. Runs before the gates, so a recipe they can make is looked at however low it ranked.
  */
-export function fewestMissingFirst<R extends { ingredients: readonly { ingredient: { name: string } }[] }>(ranked: R[], person: Person): R[] {
+export function fewestMissingFirst<R extends StoredFoods>(ranked: R[], person: Person): R[] {
   if (!homeRuleOn(person.brain.kept, person.brain.rules)) return ranked;
+  const misses = missingCounter(person);
+  return ranked
+    .map((r) => ({ r, misses: misses(r) }))
+    .sort((a, b) => a.misses - b.misses)
+    .map((x) => x.r);
+}
+
+/** Only the stored recipes with no food missing at home, rank order kept; unchanged when the home rule is off. */
+export function makeableAtHome<R extends StoredFoods>(ranked: R[], person: Person): R[] {
+  if (!homeRuleOn(person.brain.kept, person.brain.rules)) return ranked;
+  const misses = missingCounter(person);
+  return ranked.filter((r) => misses(r) === 0);
+}
+
+type StoredFoods = { ingredients: readonly { ingredient: { name: string } }[] };
+
+/** How many of a stored recipe's foods are missing at home. */
+function missingCounter(person: Person): (r: StoredFoods) => number {
   // The pool shares most of its foods and a match is slow, so each food is asked about once.
   const missing = new Map<string, boolean>();
   const isMissing = (name: string): boolean => {
@@ -253,10 +271,7 @@ export function fewestMissingFirst<R extends { ingredients: readonly { ingredien
     missing.set(name, answer);
     return answer;
   };
-  return ranked
-    .map((r) => ({ r, misses: new Set(r.ingredients.map((i) => i.ingredient.name).filter(isMissing)).size }))
-    .sort((a, b) => a.misses - b.misses)
-    .map((x) => x.r);
+  return (r) => new Set(r.ingredients.map((i) => i.ingredient.name).filter(isMissing)).size;
 }
 
 /** The kitchen basics they unticked, by every name: not open to them even though the catalog lists them. */

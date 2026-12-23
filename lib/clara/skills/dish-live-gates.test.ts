@@ -415,6 +415,23 @@ test("kept: the meal reminder names no lunch when salmon is at home and the lunc
   }
 });
 
+// The breakfast library is 19 egg dishes with feta and one without, the feta ones ranked first in Portugal.
+test("home: the meal reminder names only a dish the kitchen can make, and none when every dish needs something", async () => {
+  try {
+    pantry = ["large eggs", "spinach"]; // no feta
+    assert.deepEqual(await dish.mealSuggestionNames("p1", "2026-11-12", ["breakfast"], "PT"), { breakfast: "Spinach Eggs" });
+    pantry = ["large eggs"]; // no spinach either
+    assert.deepEqual(await dish.mealSuggestionNames("p1", "2026-11-12", ["breakfast"], "PT"), {});
+    // With the rule off the missing foods do not count.
+    patientRules = { switches: { cookFromHome: false } };
+    const off = await dish.mealSuggestionNames("p1", "2026-11-12", ["breakfast"], "PT");
+    assert.match(off.breakfast ?? "", /with Feta$/);
+  } finally {
+    pantry = [];
+    patientRules = null;
+  }
+});
+
 test("kept: a pantry read that never answers holds the dish up for at most the kept-foods budget (1.5 s), then serves without marks", async () => {
   pantryHangs = true;
   const warns: string[] = [];
