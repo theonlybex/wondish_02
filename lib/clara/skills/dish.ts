@@ -81,6 +81,9 @@ export const NOT_ENOUGH_LOGS_NOTE =
   "Not enough is logged yet this week to say what they have had little or a lot of, so make no such claim. Say in a few plain words that it is not based on their logs yet, and add nothing about logging unless they ask.";
 export const COULDNT_FIT_NOTE =
   "I couldn't make one that fits right now. Tell them plainly and offer to try again; do not describe a dish.";
+/** A dish is served, but it needs foods they did not mark at home. */
+export const KITCHEN_SHORT_NOTE =
+  "This dish needs foods they did not mark at home; the card lists them under Needs. Say in one short sentence that their kitchen cannot make a full dish right now and this is the closest one. Do not list the foods again. Then offer, in one sentence, to add foods to their at-home list if they tell you what else they have.";
 export const EATING_OUT_NOTE =
   "Dinner is out tonight, so it is not planned. Ask them to send the menu (a photo or the dish names) and you will help pick what fits.";
 export const ALL_LOGGED_NOTE = "Every meal today is already logged, so there is nothing left to plan.";
@@ -399,7 +402,8 @@ async function libraryGated(
       if (j.verdict.level !== "fail") out.push(j);
     }
   }
-  const kept = out.slice(0, LIBRARY_KEEP);
+  // Cooking from home: the recipes with the fewest needs are the ones kept (a stable sort, so rank order otherwise).
+  const kept = out.sort((a, b) => a.homeMisses - b.homeMisses).slice(0, LIBRARY_KEEP);
   for (const j of kept) judged?.(j);
   return kept.map((j) => j.recipe);
 }
@@ -509,10 +513,11 @@ function answersRequest(b: BuiltDish, wants: string): boolean {
 }
 
 function dishForModel(b: BuiltDish, mealType: DishMealType, wants?: string) {
+  const notes = [...(b.source === "library" ? [LIBRARY_NOTE] : []), ...(b.kitchenShort ? [KITCHEN_SHORT_NOTE] : [])];
   return {
     mealType,
     source: b.source,
-    ...(b.source === "library" ? { note: LIBRARY_NOTE } : {}),
+    ...(notes.length > 0 ? { note: notes.join(" ") } : {}),
     ...(wants !== undefined ? { askedFor: wants, answersRequest: answersRequest(b, wants) } : {}),
     dishId: b.dish.dishId,
     name: b.dish.name,

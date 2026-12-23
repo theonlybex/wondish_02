@@ -6,6 +6,7 @@ import type { FridgeRecipe } from "@/lib/fridge";
 import { pricedMacros, reconcileCalories, toPlausibleDish } from "@/lib/clara/recipe-generation";
 import { longestStepMinutes, statedOrImpliedMinutes } from "@/lib/dish-plausibility";
 import { dishReasons } from "@/lib/dish-reasons";
+import { needsLine } from "@/lib/clara/protein-rule";
 import { claraMetric } from "../../metric";
 import type { ClaraPart, ClaraRecipe } from "../../parts";
 import { type DishMealType, type DishAsk, type JudgedDish, capitalize } from "./types";
@@ -30,6 +31,8 @@ export function caloriesFrom(r: FridgeRecipe): CaloriesFrom {
 export interface BuiltDish {
   source: DishSource;
   caloriesFrom: CaloriesFrom;
+  /** Set when the dish needs foods that count against it: the model is told so (KITCHEN_SHORT_NOTE). */
+  kitchenShort?: true;
   recipe: ClaraRecipe;
   dish: Extract<ClaraPart, { kind: "dish" }>;
   steps: Extract<ClaraPart, { kind: "steps" }>;
@@ -67,7 +70,8 @@ export function cardNumbers(r: FridgeRecipe): ClaraRecipe["perServing"] {
 /**
  * The dish as the app shows and cooks it. Numbers per serving, priced from its
  * own amounts. `judged.fromHome`, when there is one, rides on the dish part;
- * otherwise the part has no fromHome key at all.
+ * otherwise the part has no fromHome key at all. The same goes for `needs`,
+ * which also names a protein their rules allow though it is not at home.
  */
 export function buildDish(r: FridgeRecipe, ask: DishAsk, source: DishSource, judged?: JudgedDish): BuiltDish {
   const perServing = cardNumbers(r);
@@ -85,11 +89,16 @@ export function buildDish(r: FridgeRecipe, ask: DishAsk, source: DishSource, jud
     perServing,
   };
   const from = caloriesFrom(r);
+  const needs = needsLine(judged?.needs ?? []);
+  // A dish they asked for is served whatever it needs, so any need is worth saying. One picked for
+  // them is short only when a need counts against it: a protein their rules allow does not.
+  const kitchenShort = ask.wants !== undefined ? needs !== null : (judged?.homeMisses ?? 0) > 0;
   // No user content: the meal, where the dish came from and where its calories came from.
   claraMetric("dish_served", { meal: ask.mealType, source, calories_from: from, ...(judged ? { judge: judged.verdict.level } : {}) });
   return {
     source,
     caloriesFrom: from,
+    ...(kitchenShort ? { kitchenShort } : {}),
     recipe,
     dish: {
       kind: "dish",
@@ -110,6 +119,7 @@ export function buildDish(r: FridgeRecipe, ask: DishAsk, source: DishSource, jud
         : dishReasons({ ingredients: r.usesIngredients, sodium: perServing.sodium }, ask.summary),
       recipe,
       ...(judged?.fromHome ? { fromHome: judged.fromHome } : {}),
+      ...(needs ? { needs } : {}),
     },
     steps: {
       kind: "steps",

@@ -61,6 +61,22 @@ const CHICKEN_LIBRARY = [{
   ingredients: [ing("boneless chicken breasts", 140, "g"), ing("brown rice", 60, "g"), ing("spinach", 60, "g"), ing("olive oil", 1, "teaspoon"), ing("salt", 0.125, "teaspoon")],
 }];
 
+// Breakfast: three egg dishes with feta (Mediterranean, so ranked first in Portugal) and, last, one without.
+const eggRecipe = (id: string, name: string, feta: boolean) => ({
+  id, name, calories: 260, protein: 17, carbs: 6, fat: 18, fiber: 2, sodium: null, prepTime: 5, cookTime: 6, servings: 1,
+  isPublic: true, mealTypeId: "mt-breakfast", ...(feta ? { ethnic: { name: "Mediterranean" } } : {}),
+  steps: [
+    "Heat the olive oil in a pan and cook the spinach for 2 minutes.",
+    `Beat the large eggs with the salt, pour them over the spinach and cook for 4 minutes${feta ? ", then crumble the feta on top" : ""}.`,
+    "Serve warm.",
+  ],
+  ingredients: [ing("large eggs", 100, "g"), ing("spinach", 60, "g"), ing("olive oil", 1, "teaspoon"), ing("salt", 0.125, "teaspoon"), ...(feta ? [ing("feta", 25, "g")] : [])],
+});
+const EGG_LIBRARY = [
+  eggRecipe("feta-1", "Feta and Spinach Eggs", true), eggRecipe("feta-2", "Spinach Eggs with Feta", true), eggRecipe("feta-3", "Eggs with Feta and Spinach", true),
+  eggRecipe("plain", "Spinach Eggs", false),
+];
+
 /** Ingredient ids (= catalog names) the patient marked as at home. Empty except in the at-home tests. */
 let pantry: string[] = [];
 /** When set, the pantry read rejects (a database hiccup). */
@@ -111,8 +127,8 @@ const fakePrisma = {
     },
   },
   patientIngredientPreference: { findMany: async () => [] },
-  mealType: { findMany: async () => [{ id: "mt-dinner", name: "Dinner" }, { id: "mt-lunch", name: "Lunch" }] },
-  recipe: { findMany: async (args: any) => { queries.push("recipe"); return args?.where?.mealTypeId === "mt-lunch" ? CHICKEN_LIBRARY : LIBRARY; } },
+  mealType: { findMany: async () => [{ id: "mt-dinner", name: "Dinner" }, { id: "mt-lunch", name: "Lunch" }, { id: "mt-breakfast", name: "Breakfast" }] },
+  recipe: { findMany: async (args: any) => { queries.push("recipe"); return args?.where?.mealTypeId === "mt-lunch" ? CHICKEN_LIBRARY : args?.where?.mealTypeId === "mt-breakfast" ? EGG_LIBRARY : LIBRARY; } },
   mealLog: { findMany: async (args: any) => { queries.push("mealLog"); mealLogArgs.push(args); return []; } },
 };
 
@@ -860,5 +876,38 @@ test("needs: with no protein at home the chicken is a miss, unless they let meat
     assert.deepEqual(await needsOf([chickenPlate()], home), [{ needs: ["chicken breast"], homeMisses: 0 }]);
   } finally {
     patientRules = null;
+  }
+});
+
+test("library: a recipe that needs nothing is kept before better ranked ones with needs", async () => {
+  const names = async () => (await dish.createLiveDishDeps().library!({ ...CTX, place: { countryCode: "PT" } } as ClaraContext, { ...ASK, mealType: "breakfast" })).map((r) => r.name);
+  // Nothing marked: the rank decides, and the three kept are the ones with feta.
+  const ranked = await names();
+  assert.equal(ranked.length, 3);
+  assert.ok(!ranked.includes("Spinach Eggs"), ranked.join(", "));
+  pantry = ["large eggs", "spinach"];
+  try {
+    const kept = await names();
+    assert.equal(kept.length, 3);
+    assert.equal(kept[0], "Spinach Eggs");
+  } finally {
+    pantry = [];
+  }
+});
+
+test("needs: the stream reads past a dish with needs to a clean one, and serves the first when there is no other", async () => {
+  pantry = KITCHEN;
+  try {
+    const short = { ...chickenPlate(BROCCOLI), name: "Chicken Broccoli Rice" };
+    const both: any = await dish.makeDishHandlers(live([short, chickenPlate()])).suggest({ ...CTX }, { mealType: "dinner" });
+    assert.equal(served(both).name, "Chicken Spinach Rice");
+    assert.ok(!("needs" in served(both)));
+    const one: any = await dish.makeDishHandlers(live([short])).suggest({ ...CTX }, { mealType: "lunch" });
+    assert.deepEqual([served(one).name, one.data.dish.source], ["Chicken Breast with Spinach Rice", "library"], "a clean recipe comes before it");
+    const last: any = await dish.makeDishHandlers({ ...live([short]), library: async () => [] }).suggest({ ...CTX }, { mealType: "dinner" });
+    assert.deepEqual(served(last).needs, { text: "Needs 1 thing: broccoli.", foods: ["broccoli"] });
+    assert.equal(last.data.dish.note, dish.KITCHEN_SHORT_NOTE);
+  } finally {
+    pantry = [];
   }
 });
