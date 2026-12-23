@@ -1656,7 +1656,7 @@ test("kitchen ask: the fixed values", () => {
   assert.equal(KITCHEN_ASK_DAYS, 7);
   assert.equal(
     KITCHEN_ASK_NOTE,
-    'Nothing is marked at home yet, so no dish was made. Ask them exactly this and nothing else: "What do you have at home right now? Tell me in your own words, or say "just suggest something"." When they name foods, call kitchen_update with them, then ask for the dish again. If they would rather not say, ask for the dish again with skipKitchen set to true.',
+    'Nothing is marked at home yet, so no dish was made. Ask them exactly this and nothing else: "What do you have at home right now? Tell me in your own words, or say "just suggest something"." When they name foods, call kitchen_update with them. If it added at least one food, ask for the dish again; if it added none, follow its note and do not ask for the dish yet. If they would rather not say, ask for the dish again with skipKitchen set to true.',
   );
 });
 

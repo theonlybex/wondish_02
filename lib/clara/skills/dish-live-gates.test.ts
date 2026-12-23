@@ -944,7 +944,7 @@ test("needs: the stream reads past a dish with needs to a clean one, and serves 
     assert.deepEqual([served(one).name, one.data.dish.source], ["Chicken Breast with Spinach Rice", "library"], "a clean recipe comes before it");
     const last: any = await dish.makeDishHandlers({ ...live([short]), library: async () => [] }).suggest({ ...CTX }, { mealType: "dinner" });
     assert.deepEqual(served(last).needs, { text: "Needs 1 thing: broccoli.", foods: ["broccoli"] });
-    assert.equal(last.data.dish.note, dish.KITCHEN_SHORT_NOTE);
+    assert.equal(last.data.dish.note, dish.kitchenShortNote(["broccoli"]));
   } finally {
     pantry = [];
   }

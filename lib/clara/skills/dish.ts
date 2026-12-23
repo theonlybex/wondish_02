@@ -26,7 +26,7 @@ import { libraryToFridge, matchesRequest, rankLibrary, suggestionName, type Libr
 import { NO_BRAIN_ROWS, type BrainRows } from "@/lib/clara/dish-brain";
 import { RULES_PROMPT, prismaRulesDeps, ruleTools } from "@/lib/clara/skills/rules";
 import { storedRulesFrom } from "@/lib/clara/dish-rules";
-import { sameProteinKind } from "@/lib/clara/protein-rule";
+import { namedNeeds, sameProteinKind } from "@/lib/clara/protein-rule";
 import crypto from "crypto";
 import { MAX_SERVINGS } from "@/lib/meal-log";
 import { proteinOptionsFor } from "@/lib/clara/recipe-generation";
@@ -82,9 +82,12 @@ export const NOT_ENOUGH_LOGS_NOTE =
   "Not enough is logged yet this week to say what they have had little or a lot of, so make no such claim. Say in a few plain words that it is not based on their logs yet, and add nothing about logging unless they ask.";
 export const COULDNT_FIT_NOTE =
   "I couldn't make one that fits right now. Tell them plainly and offer to try again; do not describe a dish.";
-/** A dish is served, but it needs foods they did not mark at home. */
-export const KITCHEN_SHORT_NOTE =
-  "This dish needs foods they did not mark at home; the card lists them under Needs. Say in one short sentence that their kitchen cannot make a full dish right now and this is the closest one. Do not list the foods again. Then offer, in one sentence, to add foods to their at-home list if they tell you what else they have.";
+/** A dish picked for them needs foods they did not mark at home. Named here: no shipped app shows a dish's needs yet. */
+export const kitchenShortNote = (foods: readonly string[]) =>
+  `This dish needs foods they did not mark at home: ${namedNeeds(foods)}. Say in one short sentence that their kitchen cannot make a full dish right now, that this is the closest one, and name what it needs. Then offer, in one sentence, to add foods to their at-home list if they tell you what else they have.`;
+/** The same for a dish they asked for: it is theirs, not the closest one. */
+export const requestNeedsNote = (foods: readonly string[]) =>
+  `This is the dish they asked for. It needs foods they did not mark at home: ${namedNeeds(foods)}. Say so in one short sentence, naming them.`;
 export const EATING_OUT_NOTE =
   "Dinner is out tonight, so it is not planned. Ask them to send the menu (a photo or the dish names) and you will help pick what fits.";
 export const ALL_LOGGED_NOTE = "Every meal today is already logged, so there is nothing left to plan.";
@@ -92,7 +95,7 @@ export const ALL_LOGGED_NOTE = "Every meal today is already logged, so there is 
 export const KITCHEN_ASK_DAYS = 7;
 /** Nothing is marked at home: no dish yet, ask first. */
 export const KITCHEN_ASK_NOTE =
-  'Nothing is marked at home yet, so no dish was made. Ask them exactly this and nothing else: "What do you have at home right now? Tell me in your own words, or say \"just suggest something\"." When they name foods, call kitchen_update with them, then ask for the dish again. If they would rather not say, ask for the dish again with skipKitchen set to true.';
+  'Nothing is marked at home yet, so no dish was made. Ask them exactly this and nothing else: "What do you have at home right now? Tell me in your own words, or say \"just suggest something\"." When they name foods, call kitchen_update with them. If it added at least one food, ask for the dish again; if it added none, follow its note and do not ask for the dish yet. If they would rather not say, ask for the dish again with skipKitchen set to true.';
 
 // ─── what the model is told when they asked to cook something particular ────
 // (dish_suggest's `wants`). None of these says a dish was "made" for them.
@@ -118,7 +121,7 @@ export const couldntMakeRequestNote = (wants: string) =>
 // const PLAN_SHOWN_NOTE =
 //   "A card for each dish is already shown under your message: name each dish and its reasons briefly, do not list recipes. The steps are not shown yet; they come when the person picks a dish to cook.";
 const SUGGEST_SHOWN_NOTE =
-  "The dish card is already shown under your message with the dish's name, time, calories, reasons, ingredients and steps: repeat none of it. Say only that here is the dish (its name is enough), plus whatever a note in this result tells you to say. No recipe, no closing offer.";
+  "The dish card is already shown under your message with the dish's name, time, calories, reasons, ingredients and steps: repeat none of it. Say only that here is the dish (its name is enough), plus whatever a note in this result tells you to say. No recipe, no closing offer unless a note in this result asks for one.";
 const PLAN_SHOWN_NOTE =
   "A card for each dish is already shown under your message with its name and reasons: repeat none of it, and list no recipes. Say only that today's dishes are below, plus whatever a note in this result tells you to say. The steps are not shown yet; they come when the person picks a dish to cook.";
 
@@ -538,7 +541,9 @@ function answersRequest(b: BuiltDish, wants: string): boolean {
 }
 
 function dishForModel(b: BuiltDish, mealType: DishMealType, wants?: string) {
-  const notes = [...(b.source === "library" ? [LIBRARY_NOTE] : []), ...(b.kitchenShort ? [KITCHEN_SHORT_NOTE] : [])];
+  const needs = b.kitchenShort ? b.dish.needs?.foods ?? [] : [];
+  const needsNote = wants !== undefined ? requestNeedsNote : kitchenShortNote;
+  const notes = [...(b.source === "library" ? [LIBRARY_NOTE] : []), ...(needs.length > 0 ? [needsNote(needs)] : [])];
   return {
     mealType,
     source: b.source,

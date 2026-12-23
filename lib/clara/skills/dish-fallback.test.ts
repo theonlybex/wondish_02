@@ -2,7 +2,7 @@
 // safety net and the time budget (docs/qa/clara-fast-dishes.md).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { makeDishHandlers, forbiddenWordsForPrompt, dishSystemPrompt, COULDNT_FIT_NOTE, KITCHEN_SHORT_NOTE, LIBRARY_NOTE, requestAnsweredNote, couldntMakeRequestNote, type DishDeps, type DishAsk } from "./dish";
+import { makeDishHandlers, forbiddenWordsForPrompt, dishSystemPrompt, COULDNT_FIT_NOTE, kitchenShortNote, requestNeedsNote, LIBRARY_NOTE, requestAnsweredNote, couldntMakeRequestNote, type DishDeps, type DishAsk } from "./dish";
 import { DishItemExtractor, toFridgeItem, DISH_OUTPUT_SCHEMA } from "../dish-output";
 import { rankLibrary, libraryToFridge, matchesRequest, requestNamedIn, type LibraryRecipe } from "../dish-library";
 import { parseFridgeRecipes, type FridgeRecipe } from "@/lib/fridge";
@@ -502,7 +502,7 @@ test("serves the dish with fewest needs when nothing is clean", async () => {
   assert.equal(dishOf(res).name, "One Short");
   assert.equal(dishOf(res).needs.text, "Needs 1 thing: broccoli.");
   assert.deepEqual(dishOf(res).needs.foods, ["Broccoli"]);
-  assert.ok(res.data.dish.note.includes(KITCHEN_SHORT_NOTE));
+  assert.equal(res.data.dish.note, kitchenShortNote(["Broccoli"]));
 });
 
 test("nothing clean: a tie goes to the full pass, then the relaxed dish, then the library", async () => {
@@ -513,7 +513,7 @@ test("nothing clean: a tie goes to the full pass, then the relaxed dish, then th
   assert.equal(dishOf(await suggest({ generate: generates(r), library: stores(l) })).name, "Relaxed");
   // A library dish served last is still told apart as one, with both notes.
   const lib = await suggest({ generate: generates(needing(dish("Two Short"), ["kale", "leeks"])), library: stores(l) });
-  assert.deepEqual([dishOf(lib).name, lib.data.dish.source, lib.data.dish.note], ["Library", "library", `${LIBRARY_NOTE} ${KITCHEN_SHORT_NOTE}`]);
+  assert.deepEqual([dishOf(lib).name, lib.data.dish.source, lib.data.dish.note], ["Library", "library", `${LIBRARY_NOTE} ${kitchenShortNote(["farro"])}`]);
 });
 
 test("nothing clean: the closest dish still has to fit the card, and survives a generator that hangs", async () => {
@@ -542,7 +542,7 @@ test("a request is served even with needs", async () => {
   const res = await suggest({ generate: generates(needing(dish("Salmon Bowl"), ["salmon", "rice"])), library: stores(needing(dish("Library Stew"), [])) }, { wants: "salmon bowl" });
   assert.equal(dishOf(res).name, "Salmon Bowl");
   assert.equal(dishOf(res).needs.text, "Needs 2 things: salmon, rice.");
-  assert.ok(res.data.dish.note.includes(KITCHEN_SHORT_NOTE));
+  assert.equal(res.data.dish.note, requestNeedsNote(["salmon", "rice"]), "never called the closest one");
   assert.equal(res.data.request, requestAnsweredNote("salmon bowl"));
 });
 
@@ -567,6 +567,19 @@ test("dish_plan_today: each dish is picked from the kitchen first, and only the 
   const generate: DishDeps["generate"] = async (c, ask, o) =>
     generates(needing(dish(`${ask.mealType} short`), ["kale"]), ...(ask.mealType === "dinner" ? [] : [needing(dish(`${ask.mealType} clean`), [])]))(c, ask, o);
   const res: any = await makeDishHandlers(deps({ generate })).planToday(CTX, {});
-  assert.deepEqual(res.data.dishes.map((d: any) => [d.name, d.note]), [["breakfast clean", undefined], ["lunch clean", undefined], ["dinner short", KITCHEN_SHORT_NOTE]]);
+  assert.deepEqual(res.data.dishes.map((d: any) => [d.name, d.note]), [["breakfast clean", undefined], ["lunch clean", undefined], ["dinner short", kitchenShortNote(["kale"])]]);
   assert.deepEqual(res.parts.map((p: any) => p.needs?.text), [undefined, undefined, "Needs 1 thing: kale."]);
+});
+
+test("the notes name what a dish needs, six foods at most, and the shown note lets them ask", async () => {
+  assert.equal(
+    kitchenShortNote(["Lentils", "Spinach"]),
+    "This dish needs foods they did not mark at home: lentils, spinach. Say in one short sentence that their kitchen cannot make a full dish right now, that this is the closest one, and name what it needs. Then offer, in one sentence, to add foods to their at-home list if they tell you what else they have.",
+  );
+  assert.equal(
+    requestNeedsNote(["A", "b", "c", "d", "e", "f", "g", "h"]),
+    "This is the dish they asked for. It needs foods they did not mark at home: a, b, c, d, e, f and 2 more. Say so in one short sentence, naming them.",
+  );
+  const res = await suggest({ generate: generates(needing(dish("Home Stew"), [])) });
+  assert.match(res.data.shown, /No recipe, no closing offer unless a note in this result asks for one\.$/);
 });
