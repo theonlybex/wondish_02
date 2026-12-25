@@ -452,7 +452,7 @@ test("Clara-first: simulated people through first run, Numbers, Log, cooking, pi
   const journal = await import("@/app/api/journal/route");
   const me = await import("@/app/api/me/route");
   const { makeConversationStore } = await import("@/lib/clara/conversations");
-  const { dishSkill, dishTiming } = await import("@/lib/clara/skills/dish");
+  const { dishTiming, liveDishDeps, makeDishHandlers } = await import("@/lib/clara/skills/dish");
   // The live budget is seconds; the fake model answers at once or hangs until
   // aborted, so a short budget keeps the hang cases from slowing the run.
   dishTiming.budgetMs = 150;
@@ -460,8 +460,8 @@ test("Clara-first: simulated people through first run, Numbers, Log, cooking, pi
   const { computeAllMetrics, computeWeeklyTarget, resolveDailyTargets } = await import("@/lib/caloric-engine");
   const { buildDietMatchers, derivePatientBans } = await import("@/lib/diet-match");
   const conversations = makeConversationStore();
-  const suggestTool = dishSkill.tools.find((t) => t.def.name === "dish_suggest")!.handler;
-  const planTool = dishSkill.tools.find((t) => t.def.name === "dish_plan_today")!.handler;
+  // Nobody here marks a food at home: without this the tool asks about their kitchen instead of making a dish.
+  const { suggest: suggestTool, planToday: planTool } = makeDishHandlers({ ...liveDishDeps, kitchen: undefined });
 
   const personas = buildPersonas();
   const dishStats = { modes: {} as Record<string, number>, servedGenerated: 0, servedLibrary: 0, libraryHadOne: 0, honestBothEmpty: 0, calls: 0, offered: 0, offeredViolating: 0, served: 0, couldntFit: 0, servedViolations: 0, repairsOffered: 0, slipsInSteps: 0, picturePath: 0, logsPath: 0, guests: 0, plans: 0 };

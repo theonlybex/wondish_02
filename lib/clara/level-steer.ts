@@ -186,6 +186,8 @@ const SODIUM_FOODS_OUT = "no soy sauce, stock cubes, bouillon, cured meats, salt
 export interface SteerLineOptions {
   /** Every food they have at home. When an example is one of them, only those are named, and the line says so. */
   atHome?: readonly string[];
+  /** The at-home examples are still the only ones named, with nothing said about preferring them. */
+  unsaidPreference?: boolean;
   /** false drops that example (a meat or fish the dish may not use). */
   keepExample?: (food: string) => boolean;
   /** The figure the sodium line names (this dish's ceiling). Absent: the "low sodium" figure. */
@@ -207,7 +209,7 @@ export function steerLines(levels: readonly LevelSteer[], opts: SteerLineOptions
   const examples = (list: string) => {
     const { text, preferring } = moreExamples(list, opts);
     if (text.length === 0) return "";
-    return preferring ? `, preferring any they have at home (${text})` : ` (${text})`;
+    return preferring && !opts.unsaidPreference ? `, preferring any they have at home (${text})` : ` (${text})`;
   };
   const marked = (opts.atHome?.length ?? 0) > 0;
   // A marked kitchen, and none of the examples is at home: say that one of them will do.

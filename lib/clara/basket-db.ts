@@ -11,11 +11,14 @@ import { aggregateNeeds, toBase, type ConversionRow } from "@/lib/grocery-quanti
 import { buildBasket, pickDishes, weekStartOf, type Basket, type BasketDishIn, type BasketEdits, type BasketSettings } from "./basket";
 import { rankLibrary, type LibraryRecipe } from "./dish-library";
 import { ruleFoodMatches } from "./dish-rules";
+import { homeRuleOn } from "./home-rule";
 import { lowLevels } from "./grocery";
 import { loadCatalogRows, loadKeptMarks } from "./kept-foods-db";
 import { recentDishes, stepStatesAmount } from "./skills/dish";
+import { lackedBasics } from "./skills/dish/gate";
 import { cached, CACHE_MS, personFor } from "./skills/dish/person";
 import type { ClaraContext } from "./types";
+import { buildUnlocks } from "./unlocks";
 
 export type PoolRecipe = Omit<LibraryRecipe, "ingredients"> & { ingredients: { quantity: number | null; unit: string | null; ingredient: { id: string; name: string; unit: string | null; allergenGroups?: string[] | null } }[] };
 
@@ -66,18 +69,23 @@ export async function basketFor(patientId: string, today: string, ask: BasketAsk
   if (!person) return null;
   const weekStart = weekStartOf(today);
   const { settings } = ask;
+  const fromHome = homeRuleOn(person.brain.kept, person.brain.rules);
+  // The library is read for this week's dinners, and for the foods that would open more of them.
+  const needsLibrary = settings.dinners > 0 || fromHome;
   const [all, marks, pool, recent] = await Promise.all([
     loadCatalogRows(patientId, person.matchers),
     loadKeptMarks(patientId),
-    settings.dinners > 0 ? dinnerPool() : Promise.resolve([] as PoolRecipe[]),
-    settings.dinners > 0 ? recentDishes(patientId, today) : Promise.resolve({ recipeIds: new Set<string>(), names: new Set<string>() }),
+    needsLibrary ? dinnerPool() : Promise.resolve([] as PoolRecipe[]),
+    needsLibrary ? recentDishes(patientId, today) : Promise.resolve({ recipeIds: new Set<string>(), names: new Set<string>() }),
   ]);
   // Never a food their own rule rules out, on the list or in a dinner.
   const ruledOut = (name: string) => person.brain.ruleFoods.some((f) => ruleFoodMatches(f, name));
   const rows = all.filter((r) => !ruledOut(r.name));
 
   let chosen: PoolRecipe[] = [];
-  if (settings.dinners > 0 && pool.length > 0) {
+  /** The dinners this person may be shown, best first. */
+  let usable: PoolRecipe[] = [];
+  if (pool.length > 0) {
     const little = lowLevels(person.brain.week, person.brain.picture).map((l) => l.key as string);
     const aLot = [...new Set([...person.brain.week.filter((r) => r.word === "a lot" || r.word === "more than needed").map((r) => r.key as string), ...(person.brain.picture?.aLot ?? [])])];
     // "familiar" leans on what they keep and love; "new" drops that lean and draws another order.
@@ -91,7 +99,7 @@ export async function basketFor(patientId: string, today: string, ask: BasketAsk
       stillOffered(recent, pool, ask.keptDishes),
       stepStatesAmount,
     ) as PoolRecipe[];
-    const usable = ranked.filter((r) => !r.ingredients.some((ri) => ruledOut(ri.ingredient.name)));
+    usable = ranked.filter((r) => !r.ingredients.some((ri) => ruledOut(ri.ingredient.name)));
     // The time they set is a limit, not a hint; with too few quick dinners the slower ones fill in after them.
     const quick = settings.maxMinutes ? usable.filter((r) => (minutesOf(r) ?? 0) <= settings.maxMinutes!) : usable;
     const ordered = [...quick, ...usable.filter((r) => !quick.includes(r))];
@@ -128,6 +136,18 @@ export async function basketFor(patientId: string, today: string, ask: BasketAsk
   });
 
   const basket = buildBasket({ rows, atHomeIds: marks.atHomeIds, week: person.brain.week, picture: person.brain.picture, dishes, settings, edits: ask.edits, weekStart });
+  if (fromHome) {
+    const swappedOut = new Set(ask.skippedDishes);
+    basket.unlocks = buildUnlocks({
+      recipes: usable.filter((r) => !swappedOut.has(r.id)).map((r) => ({ name: r.name, ingredientNames: r.ingredients.map((ri) => ri.ingredient.name) })),
+      rows,
+      kept: person.brain.kept,
+      basics: person.brain.basics,
+      lacks: lackedBasics(person),
+      // A food they took off this week is not offered straight back.
+      listed: new Set([...basket.aisles.flatMap((s) => s.items.map((i) => i.id)), ...ask.edits.removed]),
+    });
+  }
   // What they may mark as bought: the catalog foods shown to them, and what this basket lists.
   const visibleIds = new Set([...rows.map((r) => r.id), ...basket.aisles.flatMap((s) => s.items.map((i) => i.id)), ...basket.cupboard.map((c) => c.id)]);
   return { basket, visibleIds };

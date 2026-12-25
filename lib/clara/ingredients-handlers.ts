@@ -5,7 +5,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import type { DietMatchers, PatientDietGraph } from "@/lib/diet-match";
 import { ingredientBanCheck } from "@/lib/ingredient-bans";
-import { ingredientsPayload, type IngredientsPayload } from "./ingredients-payload";
+import { nameKey, ingredientsPayload, type IngredientsPayload } from "./ingredients-payload";
 import { parseSaveBody, planSave } from "./ingredients-save";
 import type { CatalogRow } from "./kept-foods";
 
@@ -41,6 +41,21 @@ export async function getIngredients(c: IngredientsCaller, deps: IngredientsDeps
   );
 }
 
+/** The statements that mark foods at home and take them off; none for an empty list. */
+export function pantryWrites(db: IngredientsDb, patientId: string, add: readonly string[], remove: readonly string[]): Prisma.PrismaPromise<unknown>[] {
+  const writes: Prisma.PrismaPromise<unknown>[] = [];
+  if (add.length) {
+    writes.push(db.patientPantryItem.createMany({
+      data: add.map((ingredientId) => ({ patientId, ingredientId })),
+      skipDuplicates: true,
+    }));
+  }
+  if (remove.length) {
+    writes.push(db.patientPantryItem.deleteMany({ where: { patientId, ingredientId: { in: [...remove] } } }));
+  }
+  return writes;
+}
+
 /**
  * PUT: saves the marks (and, when `bad` is sent, the person's own bans) for the foods
  * shown; anything else they have is left alone. Answers with the whole list, read fresh.
@@ -48,15 +63,22 @@ export async function getIngredients(c: IngredientsCaller, deps: IngredientsDeps
 export async function putIngredients(c: IngredientsCaller, raw: unknown, deps: IngredientsDeps): Promise<Reply> {
   const body = parseSaveBody(raw);
   if (!body) return { status: 400, body: { error: "Body must be { atHome: string[], favorites: string[], bad?: string[] }" } };
-  if (body.atHome.length > MAX_IDS || body.favorites.length > MAX_IDS || (body.bad?.length ?? 0) > MAX_IDS) {
+  if (body.atHome.length > MAX_IDS || body.favorites.length > MAX_IDS || (body.bad?.length ?? 0) > MAX_IDS || (body.badWas?.length ?? 0) > MAX_IDS) {
     return { status: 422, body: { error: `At most ${MAX_IDS} ingredients per list.` } };
   }
 
   const { db } = deps;
   const patientId = c.patientId;
   // The person's own "not for me" foods stay visible to the save, so they can be moved back.
+  // A catalog food the screen hides because an old dislike has its name (ingredients-payload.ts)
+  // is NOT visible: the phone cannot send its marks, so a save must not read their absence as
+  // "unticked" and clear them (found 2026-12-17).
+  const dislikedIds = new Set(c.patient.ingredientPreferences.map((p) => p.ingredientId));
+  const dislikedNames = new Set(c.patient.ingredientPreferences.map((p) => nameKey(p.ingredient.name)));
   const visible = new Set([
-    ...(await deps.loadCatalogRows(patientId, c.matchers)).map((r) => r.id),
+    ...(await deps.loadCatalogRows(patientId, c.matchers))
+      .filter((r) => dislikedIds.has(r.id) || !dislikedNames.has(nameKey(r.name)))
+      .map((r) => r.id),
     ...c.patient.ingredientPreferences.map((p) => p.ingredientId),
   ]);
   const [pantry, prefs] = await Promise.all([
@@ -71,15 +93,7 @@ export async function putIngredients(c: IngredientsCaller, raw: unknown, deps: I
 
   // Only the statements with work to do, so a save without `bad` touches no ban.
   const writes: Prisma.PrismaPromise<unknown>[] = [];
-  if (plan.pantryAdd.length) {
-    writes.push(db.patientPantryItem.createMany({
-      data: plan.pantryAdd.map((ingredientId) => ({ patientId, ingredientId })),
-      skipDuplicates: true,
-    }));
-  }
-  if (plan.pantryRemove.length) {
-    writes.push(db.patientPantryItem.deleteMany({ where: { patientId, ingredientId: { in: plan.pantryRemove } } }));
-  }
+  writes.push(...pantryWrites(db, patientId, plan.pantryAdd, plan.pantryRemove));
   for (const ingredientId of plan.likeUpsert) {
     writes.push(db.patientIngredientPreference.upsert({
       where: { patientId_ingredientId: { patientId, ingredientId } },

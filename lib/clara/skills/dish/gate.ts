@@ -10,7 +10,9 @@ import { toFridgeItem } from "@/lib/clara/dish-output";
 import type { AskSteer } from "@/lib/clara/dish-brain";
 import { builtOn } from "@/lib/clara/dish-protein";
 import { judgeDish, keepWayOfCooking, undercookedPulse } from "@/lib/clara/dish-judge";
-import { fromHomeLine } from "@/lib/clara/protein-rule";
+import { fromHomeLine, proteinRuleApplies } from "@/lib/clara/protein-rule";
+import { homeChecker, homeFoodMatches, homeRuleOn } from "@/lib/clara/home-rule";
+import { KITCHEN_BASICS } from "@/lib/kitchen-basics";
 import { ruleMinutesFor } from "@/lib/clara/dish-rules";
 import { passesSanity, pricedMacros, repairProse, cooksWithUnlistedFat, toPlausibleDish, unitIsUsable } from "@/lib/clara/recipe-generation";
 import { dishProblem, stepRinsesRawProtein, withoutRawProteinRinse, nameFromCookedForm, clampAddedSalt, clampCookingFat, repairAmount, readableProse, readableDescription } from "@/lib/dish-plausibility";
@@ -20,7 +22,8 @@ import type { ClaraContext } from "../../types";
 import { type DishAsk, type JudgedDish, type CandidateTrace, capitalize } from "./types";
 import { rawMinutesOf, minutesOf, cardNumbers } from "./card";
 import { safeSteerForAsk } from "./safe-brain";
-import type { Person } from "./person";
+import { matchKitchen } from "../kitchen";
+import { catalogFoods, withinMs, type CatalogFood, type Person } from "./person";
 
 // Read by the judge below (judgeGated), so it lives here and not in ./swap.ts, which imports this file.
 /** A rewritten exchange stays between these shares of the original's calories (a non-protein option is lighter, so the floor is lower than the ceiling is high). */
@@ -174,7 +177,7 @@ export async function gateOne(
     return null;
   }
   // The judge runs after the gates: the protein rule, honesty, size, protein share and the level ceilings.
-  const judged = judgeGated(r, ask, person, steer);
+  const judged = judgeGated(r, ask, person, steer, await catalogForNeeds(person));
   if (judged.verdict.level === "fail") {
     note(label, judged.verdict.reasons.some((x) => x.startsWith("protein:")) ? "kept" : "judge", judged.verdict.reasons);
     return null;
@@ -187,9 +190,10 @@ export async function gateOne(
  * The judge (lib/clara/dish-judge.ts) on a dish that already passed every gate,
  * with the numbers the card will show: the readable recipe, priced as buildDish
  * prices it, sodium only when it is fully known. The level ceilings come from
- * the steer and hold with every switch off.
+ * the steer and hold with every switch off. `catalog` (catalogForNeeds) gives
+ * the foods it needs their ids; without it they have none.
  */
-export function judgeGated(gated: FridgeRecipe, ask: DishAsk, person: Person, steer: AskSteer): JudgedDish {
+export function judgeGated(gated: FridgeRecipe, ask: DishAsk, person: Person, steer: AskSteer, catalog: readonly CatalogFood[] = []): JudgedDish {
   const r = readableAmounts(gated);
   const ingredients = toPlausibleDish(r, capitalize(ask.mealType)).ingredients.map((i) => ({
     name: i.name,
@@ -218,8 +222,93 @@ export function judgeGated(gated: FridgeRecipe, ask: DishAsk, person: Person, st
     // The foods their own rules rule out.
     ...(person.brain.ruleFoods.length > 0 ? { ruleFoods: person.brain.ruleFoods } : {}),
   });
-  const fromHome = fromHomeLine(ingredients.map((i) => i.name), person.brain.kept, builtOn(ingredients, r.steps));
-  return { recipe: r, verdict, fromHome };
+  const names = ingredients.map((i) => i.name);
+  const built = builtOn(ingredients, r.steps);
+  const fromHome = fromHomeLine(names, person.brain.kept, built);
+  // An exchanged dish says what is still missing too; it is served whatever it needs (its ask has `wants`).
+  const needs = homeRuleOn(person.brain.kept, person.brain.rules) ? homeCheckerFor(person)(names) : [];
+  // The protein switches allow some proteins that are not at home: named as needed, not held against
+  // the dish. Where the rule had nothing to say (no protein at home) nothing allowed it, so it counts.
+  const proteinAllowed = !person.brain.rules.onlyHomeProteins ||
+    (proteinRuleApplies(person.brain.home, ask.wants) && !verdict.reasons.some((x) => x.startsWith("protein:")));
+  const allowedProtein = built !== null && needs.includes(built.name) && proteinAllowed;
+  const needIds = idsForNeeds(needs, catalog);
+  return { recipe: r, verdict, fromHome, needs, ...(needIds.size > 0 ? { needIds } : {}), homeMisses: needs.length - (allowedProtein ? 1 : 0) };
+}
+
+/**
+ * The catalog id of each need that is one catalog food, decided as when they say the word in chat
+ * (matchKitchen): "chicken" could be several foods, so it has none. Each is asked about alone,
+ * for a list matches a food only once. And only a food that would meet the need once at home:
+ * chat takes "pasta" for spaghetti, the home rule does not.
+ */
+export function idsForNeeds(needs: readonly string[], catalog: readonly CatalogFood[]): Map<string, string> {
+  const ids = new Map<string, string>();
+  for (const name of needs) {
+    const [match] = matchKitchen([name], catalog).matched;
+    if (match && homeFoodMatches(match.row.name, name)) ids.set(name, match.row.id);
+  }
+  return ids;
+}
+
+/** The longest the catalog may hold up a dish, ms. It is in memory already but for a moment every ten minutes. */
+const CATALOG_BUDGET_MS = 300;
+
+/**
+ * The catalog the needs of a dish are looked up in; [] when the home rule is off, or when it
+ * cannot be read in time: the dish is served all the same, its needs without ids.
+ */
+export async function catalogForNeeds(person: Person, load: () => Promise<CatalogFood[]> = catalogFoods): Promise<CatalogFood[]> {
+  if (!homeRuleOn(person.brain.kept, person.brain.rules)) return [];
+  return withinMs(CATALOG_BUDGET_MS, load(), []).catch(() => []);
+}
+
+/** Asks which names are neither at this person's home nor open to them. */
+function homeCheckerFor(person: Person): (names: readonly string[]) => string[] {
+  return homeChecker({ kept: person.brain.kept, basics: person.brain.basics, lacks: lackedBasics(person) });
+}
+
+/**
+ * Stored recipes with the fewest foods missing at home first, rank order otherwise; unchanged when the
+ * home rule is off. Runs before the gates, so a recipe they can make is looked at however low it ranked.
+ */
+export function fewestMissingFirst<R extends StoredFoods>(ranked: R[], person: Person): R[] {
+  if (!homeRuleOn(person.brain.kept, person.brain.rules)) return ranked;
+  const misses = missingCounter(person);
+  return ranked
+    .map((r) => ({ r, misses: misses(r) }))
+    .sort((a, b) => a.misses - b.misses)
+    .map((x) => x.r);
+}
+
+/** Only the stored recipes with no food missing at home, rank order kept; unchanged when the home rule is off. */
+export function makeableAtHome<R extends StoredFoods>(ranked: R[], person: Person): R[] {
+  if (!homeRuleOn(person.brain.kept, person.brain.rules)) return ranked;
+  const misses = missingCounter(person);
+  return ranked.filter((r) => misses(r) === 0);
+}
+
+type StoredFoods = { ingredients: readonly { ingredient: { name: string } }[] };
+
+/** How many of a stored recipe's foods are missing at home. */
+function missingCounter(person: Person): (r: StoredFoods) => number {
+  // The pool shares most of its foods, so each food is asked about once.
+  const check = homeCheckerFor(person);
+  const missing = new Map<string, boolean>();
+  const isMissing = (name: string): boolean => {
+    const known = missing.get(name);
+    if (known !== undefined) return known;
+    const answer = check([name]).length > 0;
+    missing.set(name, answer);
+    return answer;
+  };
+  return (r) => new Set(r.ingredients.map((i) => i.ingredient.name).filter(isMissing)).size;
+}
+
+/** The kitchen basics they unticked, by every name: not open to them even though the catalog lists them. */
+export function lackedBasics(person: Person): string[] {
+  const missing = new Set(person.patient.missingStaples ?? []);
+  return KITCHEN_BASICS.filter((b) => missing.has(b.key)).flatMap((b) => b.names);
 }
 
 /** The steer for one ask: the protein to build on, the size and the level ceilings. Once per generator or library call. */

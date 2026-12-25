@@ -148,12 +148,14 @@ const ROUTED = SET !== "wants";
   const today = "2026-11-12";
   const active = [...ALL_SKILLS, memorySkill, askChoicesSkill, ...RUNTIME_SKILLS];
   const tools = buildToolDefs(active);
-  const handlerOf = (name: string) => active.flatMap((s) => s.tools).find((t) => t.def.name === name)?.handler;
+  const dishMod: any = await import("@/lib/clara/skills/dish");
+  // Nobody here marks a food at home: without this the tool asks about their kitchen instead of making a dish.
+  const noQuestion = dishMod.makeDishHandlers({ ...dishMod.liveDishDeps, kitchen: undefined });
+  const handlerOf = (name: string) => name === "dish_suggest" ? noQuestion.suggest : name === "dish_plan_today" ? noQuestion.planToday : active.flatMap((s) => s.tools).find((t) => t.def.name === name)?.handler;
 
   console.log(`model ${CLARA_MODEL} · cap ${CAP} live calls`);
   const rows: string[] = [];
   let n = 0;
-  const dishMod: any = await import("@/lib/clara/skills/dish");
   const { summarizeLevels } = await import("@/lib/levels");
   for (const c of CASES) {
     n++;

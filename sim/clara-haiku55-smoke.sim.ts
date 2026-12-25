@@ -97,8 +97,10 @@ const store = createClaraStore(snap);
   const active = [...ALL_SKILLS, memorySkill, askChoicesSkill, ...RUNTIME_SKILLS];
   const tools = buildToolDefs(active);
   const system = buildSystemPrompt("Sam", buildFoodMapText(patient), active, today);
-  const handlerOf = (name: string) => active.flatMap((s) => s.tools).find((t) => t.def.name === name)?.handler;
-  const libraryOnly = dish.makeDishHandlers({ ...dish.liveDishDeps, generate: async () => [] });
+  // Nobody here marks a food at home: without this the tool asks about their kitchen instead of making a dish.
+  const noQuestion = dish.makeDishHandlers({ ...dish.liveDishDeps, kitchen: undefined });
+  const handlerOf = (name: string) => name === "dish_suggest" ? noQuestion.suggest : name === "dish_plan_today" ? noQuestion.planToday : active.flatMap((s) => s.tools).find((t) => t.def.name === name)?.handler;
+  const libraryOnly = dish.makeDishHandlers({ ...dish.liveDishDeps, kitchen: undefined, generate: async () => [] });
   const chatRows: any[] = [];
   const chat = async (label: string, user: string, maxToolRounds: number, opts: { libraryDish?: boolean } = {}) => {
     site = `chat · ${label}`;

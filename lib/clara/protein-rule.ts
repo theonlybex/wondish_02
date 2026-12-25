@@ -139,6 +139,34 @@ export function chooseProtein(a: {
 
 export interface FromHome { text: string; foods: string[]; proteinNotAtHome?: string }
 
+export interface DishNeeds {
+  text: string;
+  foods: string[];
+  /** The same foods in the same order, with the catalog id of each that is one catalog food. */
+  items: { name: string; id?: string }[];
+}
+
+const NEEDS_NAMED = 6;
+
+/** The foods a dish needs, in one line: lowercased, six at most. */
+export function namedNeeds(needs: readonly string[]): string {
+  const named = needs.slice(0, NEEDS_NAMED).map((n) => n.toLowerCase()).join(", ");
+  return needs.length > NEEDS_NAMED ? `${named} and ${needs.length - NEEDS_NAMED} more` : named;
+}
+
+/** The line beside a dish that needs something not at home. `foods` keeps every one, for the shopping list. */
+export function needsLine(needs: readonly string[], idByName?: ReadonlyMap<string, string>): DishNeeds | null {
+  if (needs.length === 0) return null;
+  return {
+    text: `Needs ${needs.length} ${needs.length === 1 ? "thing" : "things"}: ${namedNeeds(needs)}.`,
+    foods: [...needs],
+    items: needs.map((name) => {
+      const id = idByName?.get(name);
+      return id === undefined ? { name } : { name, id };
+    }),
+  };
+}
+
 /** null when nothing is marked at home (kept.proteinNames and kept.atHome both empty). */
 export function fromHomeLine(ingredientNames: readonly string[], kept: KeptFoods, built: BuiltOn | null): FromHome | null {
   if (kept.proteinNames.length === 0 && kept.atHome.length === 0) return null;

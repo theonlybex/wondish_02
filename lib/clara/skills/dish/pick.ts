@@ -60,6 +60,11 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  * the request, and only after the library do the generated dishes that do not
  * (a full pass, then a relaxed one). A dep that never calls `judged` behaves
  * exactly as before.
+ *
+ * Cooking from home (2026-12): without `wants`, every step above serves only a
+ * clean dish, one that needs nothing they lack. When no step has one, the dish
+ * of any step with the fewest needs is served last, with those needs on its
+ * card. With `wants` they get the dish they asked for, whatever it needs.
  */
 export async function generateOne(deps: DishDeps, ctx: ClaraContext, ask: DishAsk): Promise<BuiltDish | null> {
   const budget = deps.budgetMs ?? DISH_BUDGET_MS;
@@ -90,12 +95,16 @@ export async function generateOne(deps: DishDeps, ctx: ClaraContext, ask: DishAs
   // rename a dish from its ingredients and lose the word) is the one to stop at.
   const wants = ask.wants;
   const saysRequest = (r: FridgeRecipe) => wants === undefined || matchesRequest(wants, r.name, r.usesIngredients);
+  // Cooking from home: a dish with needs waits for the last step, unless they asked for it. The judge's
+  // word arrives before `accept` is asked; a dish it said nothing about is clean.
+  const missesOf = (r: FridgeRecipe) => judgedBy.get(r)?.homeMisses ?? 0;
+  const servedInTurn = (r: FridgeRecipe) => wants !== undefined || missesOf(r) === 0;
   try {
     // OFF 2026-11 (Clara-first, spec §8.6): with `wants`, the early stop also needs the dish to say the request; without it the test is the same. Restore: uncomment these two lines and delete the two below them.
     // const generated = deps
     //   .generate(ctx, ask, { signal: deadline.signal, accept: (r) => pickDish([r], ask) !== null })
     const generated = deps
-      .generate(ctx, ask, { signal: deadline.signal, accept: (r) => pickDish([r], ask) !== null && saysRequest(r), judged: onGenerated })
+      .generate(ctx, ask, { signal: deadline.signal, accept: (r) => pickDish([r], ask) !== null && saysRequest(r) && servedInTurn(r), judged: onGenerated })
       .catch((err) => {
         claraSignal("generate-threw", `${(err as Error)?.message ?? String(err)}`);
         return [] as FridgeRecipe[];
@@ -120,7 +129,7 @@ export async function generateOne(deps: DishDeps, ctx: ClaraContext, ask: DishAs
   }
   // OFF 2026-11 (Clara-first, spec §8.6): with `wants`, a generated dish that says the request is picked first, and one that does not waits behind a matching library recipe. Restore: uncomment this line and delete the `picked` line and the `unmatched` line below it.
   // const picked = pickDish(recipes, ask);
-  const picked = pickDish(recipes.filter(saysRequest), ask);
+  const picked = pickDish(recipes.filter(saysRequest).filter(servedInTurn), ask);
   if (picked) {
     libraryStop.abort();
     return buildDish(picked, ask, "generated", judgedBy.get(picked));
@@ -131,7 +140,7 @@ export async function generateOne(deps: DishDeps, ctx: ClaraContext, ask: DishAs
   // Then a repeat; a dish with a second protein (an egg on the beef) last of all.
   const rank = (r: FridgeRecipe) => { const why = judgedBy.get(r)?.verdict.reasons ?? []; return why.includes("proteins") ? 2 : why.includes("repeat") ? 1 : 0; };
   const relaxedInOrder = [0, 1, 2].flatMap((n) => relaxedDishes.filter((r) => rank(r) === n));
-  const relaxedPick = pickDish(relaxedInOrder.filter(saysRequest), ask);
+  const relaxedPick = pickDish(relaxedInOrder.filter(saysRequest).filter(servedInTurn), ask);
   if (relaxedPick) {
     libraryStop.abort();
     return buildDish(relaxedPick, ask, "generated", judgedBy.get(relaxedPick));
@@ -147,12 +156,17 @@ export async function generateOne(deps: DishDeps, ctx: ClaraContext, ask: DishAs
   const offered = await Promise.race([library, sleep(waitMs).then(() => [] as FridgeRecipe[])]);
   // They asked to cook something particular: an unrelated library dish is never the answer
   // (the live library already ranks only matches; this holds for any library dep).
-  const fromLibrary = pickDish(offered.filter(saysRequest), ask);
+  const fromLibrary = pickDish(offered.filter(saysRequest).filter(servedInTurn), ask);
   if (fromLibrary) return buildDish(fromLibrary, ask, "library", judgedBy.get(fromLibrary));
   if (unmatched) return buildDish(unmatched, ask, "generated", judgedBy.get(unmatched));
   // Only with `wants`: a relaxed generated dish that does not say the request, the very last resort.
   const relaxedUnmatched = wants !== undefined ? pickDish(relaxedDishes, ask) : null;
-  return relaxedUnmatched ? buildDish(relaxedUnmatched, ask, "generated", judgedBy.get(relaxedUnmatched)) : null;
+  if (relaxedUnmatched) return buildDish(relaxedUnmatched, ask, "generated", judgedBy.get(relaxedUnmatched));
+  if (wants !== undefined) return null;
+  // Only without `wants`: nothing they can make from their kitchen, so the closest dish. Fewest needs first;
+  // a tie keeps the order of the ladder (a stable sort).
+  const closest = pickDish([...recipes, ...relaxedInOrder, ...offered].sort((a, b) => missesOf(a) - missesOf(b)), ask);
+  return closest ? buildDish(closest, ask, offered.includes(closest) ? "library" : "generated", judgedBy.get(closest)) : null;
 }
 
 /** After the budget, how long a slow library load may still be waited for. */

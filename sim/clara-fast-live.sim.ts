@@ -143,11 +143,12 @@ const done = new Set<string>(existsSync(OUT) ? readFileSync(OUT, "utf8").split("
 
   type Trace = { meal: string; ms: number; name: string; stage: string };
   let traces: Trace[] = [];
+  // Nobody here marks a food at home: without this the tool asks about their kitchen instead of making a dish.
   const handlers = newCode
-    ? dishMod.makeDishHandlers({ ...dishMod.liveDishDeps, generate: (c: any, a: any, o: any) => dishMod.liveDishDeps.generate(c, a, { ...o, trace: (e: any) => traces.push({ meal: a.mealType, ...e }) }) })
+    ? dishMod.makeDishHandlers({ ...dishMod.liveDishDeps, kitchen: undefined, generate: (c: any, a: any, o: any) => dishMod.liveDishDeps.generate(c, a, { ...o, trace: (e: any) => traces.push({ meal: a.mealType, ...e }) }) })
     : { suggest: dishMod.dishSkill.tools.find((t: any) => t.def.name === "dish_suggest").handler, planToday: dishMod.dishSkill.tools.find((t: any) => t.def.name === "dish_plan_today").handler };
   // What the library alone would serve for the same ask (no model call): for the report's budget analysis.
-  const libraryOnly = newCode ? dishMod.makeDishHandlers({ ...dishMod.liveDishDeps, generate: async () => [] }) : null;
+  const libraryOnly = newCode ? dishMod.makeDishHandlers({ ...dishMod.liveDishDeps, kitchen: undefined, generate: async () => [] }) : null;
 
   const req = (method: string, body: unknown) => new NextRequest(new URL("http://sim.local/api"), { method, body: JSON.stringify(body), headers: { "content-type": "application/json" } });
   const ids = (kind: any, prefix: string, rules: RuleKey[]) => rules.filter((k) => k.startsWith(prefix)).map((k) => store.ref(kind, k.slice(prefix.length)).id);

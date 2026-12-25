@@ -126,3 +126,23 @@ test("round D3: one form of a food lifts no rule; looser allergy and diet words 
   for (const t of ["I can't have gluten", "gluten makes me bloated", "I react badly to shellfish", "no fish, my kid reacts to it", "dairy upsets my stomach", "no shrimp, I break out"]) assert.equal(notARule(t), "allergy", t);
   for (const t of ["I'm now vegan", "I've gone vegan", "I am strictly vegetarian", "I don't eat meat", "we eat halal only"]) assert.equal(notARule(t), "diet", t);
 });
+
+test("the day they skipped the kitchen question is kept by every save; a malformed one reads as absent", async () => {
+  const stored = storedRulesFrom({ mine: [{ id: "r1", text: "No rice", on: true }], kitchenAskSkippedOn: "2026-11-20" });
+  assert.equal(stored.kitchenAskSkippedOn, "2026-11-20");
+  for (const bad of [undefined, null, 5, "", "yesterday", "2026-11-20T10:00:00Z", "2026-13-40", "2026-02-30"]) {
+    assert.equal("kitchenAskSkippedOn" in storedRulesFrom({ kitchenAskSkippedOn: bad }), false, String(bad));
+  }
+  const s = store(stored);
+  const h = makeRuleHandlers(s.deps);
+  await h.add(CTX, { text: "No olives" });
+  assert.equal(s.get().kitchenAskSkippedOn, "2026-11-20", "adding a rule");
+  await h.add(CTX, { text: "No olives" });
+  await h.remove(CTX, { text: "No olives" });
+  assert.equal(s.get().kitchenAskSkippedOn, "2026-11-20", "removing a rule");
+  // The app's screen: a switch, then the whole list.
+  assert.equal(applyRulesBody(stored, { system: { cookFromHome: false } })!.kitchenAskSkippedOn, "2026-11-20", "a switch");
+  assert.equal(applyRulesBody(stored, { mine: [] })!.kitchenAskSkippedOn, "2026-11-20", "their own list");
+  // The app cannot set or clear it.
+  assert.equal(applyRulesBody(stored, { kitchenAskSkippedOn: "2030-01-01" })!.kitchenAskSkippedOn, "2026-11-20");
+});

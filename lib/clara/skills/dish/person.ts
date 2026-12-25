@@ -7,7 +7,7 @@ import { PATIENT_FOOD_MAP_INCLUDE } from "@/lib/food-map";
 import { derivePatientBans, buildDietMatchers, type DerivedBans, type DietMatchers } from "@/lib/diet-match";
 import { dailySodiumLimitMg } from "@/lib/sodium-limit";
 import { foodMatches, NO_KEPT_FOODS, type KeptFoods } from "@/lib/clara/kept-foods";
-import { keptFoodsFrom, loadKeptMarks } from "@/lib/clara/kept-foods-db";
+import { catalogIds, keptFoodsFrom, loadKeptMarks } from "@/lib/clara/kept-foods-db";
 import { NO_BRAIN_ROWS, type BrainRows, type DishBrain } from "@/lib/clara/dish-brain";
 import { proteinKind } from "@/lib/clara/dish-protein";
 import { loadBrainRows } from "@/lib/clara/dish-brain-db";
@@ -25,6 +25,8 @@ export interface Person {
   sodiumLimitMg: number;
   /** What they keep at home and love, through the same matchers (a banned or disliked food is never here). */
   kept: KeptFoods;
+  /** The marks could not be read in time, so `kept` is empty without that meaning nothing is marked. */
+  keptUnread?: boolean;
   /** Everything the dish brain knows about them (lib/clara/dish-brain.ts), under the live switches. */
   brain: DishBrain;
 }
@@ -97,7 +99,7 @@ function loadPatient(id: string) {
 const KEPT_FOODS_BUDGET_MS = 1_500;
 
 /** `work`, or `fallback` once `ms` pass. The timer is always cleared and never keeps the process alive. */
-async function withinMs<T>(ms: number, work: Promise<T>, fallback: T, onTimeout?: () => void): Promise<T> {
+export async function withinMs<T>(ms: number, work: Promise<T>, fallback: T, onTimeout?: () => void): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<T>((resolve) => {
     timer = setTimeout(() => {
@@ -116,6 +118,10 @@ async function withinMs<T>(ms: number, work: Promise<T>, fallback: T, onTimeout?
 // One load per tool call: dish_plan_today asks for up to three dishes with the
 // same ctx, and the generator and the library both need the person.
 const personMemo = new WeakMap<ClaraContext, Promise<Person | null>>();
+/** After a write that changes who they are: the next load of this ctx reads again. */
+export function forgetPerson(ctx: ClaraContext): void {
+  personMemo.delete(ctx);
+}
 export function personFor(ctx: ClaraContext, loadRows: BrainRowsLoader = loadBrainRows): Promise<Person | null> {
   let p = personMemo.get(ctx);
   if (!p) {
@@ -132,13 +138,18 @@ export function personFor(ctx: ClaraContext, loadRows: BrainRowsLoader = loadBra
       const matchers = buildDietMatchers(bans);
       // Never fails or stalls the dish: without the marks, dishes are as they were before them.
       // The marks and the brain reads wait together, so the two caps overlap: 1.5 s at worst, not 3.
+      let keptUnread = false;
       const [kept, brainRows] = await Promise.all([
         withinMs(
           KEPT_FOODS_BUDGET_MS,
           marks.then((m) => keptFoodsFrom(m, matchers)),
           NO_KEPT_FOODS,
-          () => claraSignal("kept-foods-slow", `over ${KEPT_FOODS_BUDGET_MS} ms; serving without them`),
+          () => {
+            keptUnread = true;
+            claraSignal("kept-foods-slow", `over ${KEPT_FOODS_BUDGET_MS} ms; serving without them`);
+          },
         ).catch((err) => {
+          keptUnread = true;
           claraSignal("kept-foods-failed", `${(err as Error)?.message ?? String(err)}`);
           return NO_KEPT_FOODS;
         }),
@@ -160,6 +171,7 @@ export function personFor(ctx: ClaraContext, loadRows: BrainRowsLoader = loadBra
         matchers,
         sodiumLimitMg,
         kept,
+        ...(keptUnread ? { keptUnread } : {}),
         brain: safeBrainFrom({ kept: keptWithoutRuleFoods(kept, rulesFor(patient).userRules), ...rulesFor(patient), rows: brainRows, today: ctx.today, patient, matchers, sodiumLimitMg }),
       };
     })();
@@ -189,3 +201,7 @@ export const CACHE_MS = 10 * 60_000;
 export const catalogTokens = cached(CACHE_MS, async () =>
   catalogFoodVocabulary((await prisma.ingredient.findMany({ select: { name: true } })).map((i) => i.name)),
 );
+
+export interface CatalogFood { id: string; name: string }
+/** The catalog's foods with their ids, for anyone. The ten-minute cache the at-home marks are read through. */
+export const catalogFoods = async (): Promise<CatalogFood[]> => [...(await catalogIds())].map(([name, id]) => ({ id, name }));

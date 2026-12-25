@@ -14,15 +14,17 @@ export interface ChatPlace {
 
 const MAX_PART = 60;
 
-// One short name: letters (any script), marks, digits, spaces and . ' - only. The text goes
-// into a prompt, so anything else (quotes, colons, line breaks, brackets) is not a place name.
+// One short name: letters (any script), marks, digits, spaces and . ' - & , ( ) only. The text goes
+// into a prompt, so anything else (quotes, colons, line breaks, square or angle brackets) is not a
+// place name. "&" and round brackets are in real names the phone sends ("Bosnia & Herzegovina",
+// "Myanmar (Burma)", "Frankfurt (Oder)"): without them the whole place was dropped (found 2026-12-17).
 function cleanPart(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;
   // A line break or any other control character is never part of a name.
   if (/[\u0000-\u001f\u007f]/.test(raw)) return undefined;
   const s = raw.normalize("NFC").replace(/\s+/g, " ").trim();
   if (s.length === 0 || s.length > MAX_PART) return undefined;
-  if (!/^[\p{L}\p{M}\p{N} .'’-]+$/u.test(s)) return undefined;
+  if (!/^[\p{L}\p{M}\p{N} .'’&,()-]+$/u.test(s)) return undefined;
   if (!/\p{L}/u.test(s)) return undefined;
   return s;
 }

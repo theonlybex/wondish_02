@@ -46,8 +46,12 @@ export async function POST(req: NextRequest) {
 
     // A retry of a request that already logged: the same row, no second model call.
     const existing = await prisma.mealLog.findFirst({
-      where: { patientId: caller.patient.id, clientRequestId: `quick:${body.value.requestId}`, deletedAt: null },
+      where: { patientId: caller.patient.id, clientRequestId: `quick:${body.value.requestId}` },
     });
+    // Logged, then deleted by the person: a retry neither brings it back nor estimates it again.
+    // It used to pay for a second estimate and then answer "logged" for a meal that was gone
+    // (found 2026-12-17). 422 is final for the app: the answer stops waiting.
+    if (existing?.deletedAt) return NextResponse.json({ error: "That meal was logged and then deleted." }, { status: 422 });
     if (existing) return NextResponse.json({ logged: view(existing) });
 
     const guard = await guardClaraAppSpend(caller.userId);

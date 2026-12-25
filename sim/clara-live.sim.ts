@@ -77,8 +77,9 @@ import { LIVE_PEOPLE as PEOPLE } from "./clara-live-people";
   const profile = await import("@/app/api/patient/profile/route");
   const onboarding = await import("@/app/api/onboarding/route");
   const mealLog = await import("@/app/api/meal-log/route");
-  const { dishSkill } = await import("@/lib/clara/skills/dish");
-  const suggest = dishSkill.tools.find((t) => t.def.name === "dish_suggest")!.handler;
+  const { liveDishDeps, makeDishHandlers } = await import("@/lib/clara/skills/dish");
+  // Nobody here marks a food at home: without this the tool asks about their kitchen instead of making a dish.
+  const { suggest } = makeDishHandlers({ ...liveDishDeps, kitchen: undefined });
   const req = (method: string, body: unknown) => new NextRequest(new URL("http://sim.local/api"), { method, body: JSON.stringify(body), headers: { "content-type": "application/json" } });
   const ids = (kind: any, prefix: string, rules: RuleKey[]) => rules.filter((k) => k.startsWith(prefix)).map((k) => store.ref(kind, k.slice(prefix.length)).id);
   const today = "2026-11-12";

@@ -89,6 +89,12 @@ export interface GenerateOptions {
 /** A dish that passed the gates, with the judge's verdict and its "from your kitchen" line (null when nothing is marked). */
 export interface JudgedDish {
   recipe: FridgeRecipe; verdict: DishVerdict; fromHome: FromHome | null;
+  /** Its ingredients that are neither at home nor open; [] when cooking from home is off. */
+  needs: string[];
+  /** The catalog id of each of `needs` that is one catalog food, by its name in `needs`. */
+  needIds?: ReadonlyMap<string, string>;
+  /** How many of `needs` count against the dish: not the protein it is built on when the protein rule allowed it. */
+  homeMisses: number;
   /** Set by the generator: built on the protein chosen for today. Absent from the library and when no protein is chosen. */
   onTodaysProtein?: boolean;
 }
@@ -131,6 +137,13 @@ export interface DishDeps {
    * every dish that is served.
    */
   requestConflicts?(ctx: ClaraContext, wants: string): Promise<string[]>;
+  /**
+   * What decides whether to ask what is at home before a dish: how many foods are marked (counted
+   * whatever the switch says), the cookFromHome switch, and the day they last skipped the question.
+   */
+  kitchen?(ctx: ClaraContext): Promise<{ marked: number; cookFromHome: boolean; skippedOn: string | null }>;
+  /** Stores ctx.today as the day they skipped the question. */
+  skipKitchenAsk?(ctx: ClaraContext): Promise<void>;
 }
 
 export const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

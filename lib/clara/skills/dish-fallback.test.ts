@@ -2,7 +2,7 @@
 // safety net and the time budget (docs/qa/clara-fast-dishes.md).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { makeDishHandlers, forbiddenWordsForPrompt, dishSystemPrompt, COULDNT_FIT_NOTE, LIBRARY_NOTE, requestAnsweredNote, couldntMakeRequestNote, type DishDeps, type DishAsk } from "./dish";
+import { makeDishHandlers, forbiddenWordsForPrompt, dishSystemPrompt, COULDNT_FIT_NOTE, kitchenShortNote, requestNeedsNote, dishNeedsNote, LIBRARY_NOTE, requestAnsweredNote, couldntMakeRequestNote, type DishDeps, type DishAsk } from "./dish";
 import { DishItemExtractor, toFridgeItem, DISH_OUTPUT_SCHEMA } from "../dish-output";
 import { rankLibrary, libraryToFridge, matchesRequest, requestNamedIn, type LibraryRecipe } from "../dish-library";
 import { parseFridgeRecipes, type FridgeRecipe } from "@/lib/fridge";
@@ -393,7 +393,7 @@ test("wants: no generated dish says the request → a matching library recipe co
 // ─── the ladder (dish brain, "Always answers") ──────────────────────────────
 
 const verdict = (level: "pass" | "relaxed") => ({ level, reasons: level === "pass" ? [] : ["size:too-large"], builtOn: "salmon" });
-const relaxed = (recipe: FridgeRecipe) => ({ recipe, verdict: verdict("relaxed"), fromHome: null });
+const relaxed = (recipe: FridgeRecipe) => ({ recipe, verdict: verdict("relaxed"), fromHome: null, needs: [], homeMisses: 0 });
 const suggest = (over: Partial<DishDeps>, input: object = {}) => makeDishHandlers(deps(over)).suggest(CTX, { mealType: "dinner", ...input }) as Promise<any>;
 
 test("ladder step 2: no full pass → the relaxed dish is served as generated, before any stored recipe", async () => {
@@ -422,7 +422,7 @@ test("ladder with a request: full match → relaxed match → library match", as
 test("fromHome rides on the dish part when the judge gives one, and is absent otherwise", async () => {
   const fromHome = { text: "From your kitchen: Salmon fillets, Spinach.", foods: ["Salmon fillets", "Spinach"] };
   const r = dish("Salmon and Spinach");
-  const j = { recipe: r, verdict: verdict("pass"), fromHome };
+  const j = { recipe: r, verdict: verdict("pass"), fromHome, needs: [], homeMisses: 0 };
   assert.deepEqual(dishOf(await suggest({ generate: async (_c, _a, o) => { o?.judged?.(j); return [r]; } })).fromHome, fromHome);
   assert.deepEqual(dishOf(await suggest({ generate: async () => [], library: async (_c, _a, _s, judged) => { judged?.(j); return [r]; } })).fromHome, fromHome);
   assert.ok(!("fromHome" in dishOf(await suggest({ generate: async () => [dish("Model Stew")] }))));
@@ -430,7 +430,7 @@ test("fromHome rides on the dish part when the judge gives one, and is absent ot
 
 // ─── the deadline never loses a dish already in hand (Task 8 fix round 1) ───
 
-const passed = (recipe: FridgeRecipe, onTodaysProtein?: boolean) => ({ recipe, verdict: verdict("pass"), fromHome: null, ...(onTodaysProtein ? { onTodaysProtein } : {}) });
+const passed = (recipe: FridgeRecipe, onTodaysProtein?: boolean) => ({ recipe, verdict: verdict("pass"), fromHome: null, needs: [], homeMisses: 0, ...(onTodaysProtein ? { onTodaysProtein } : {}) });
 const hangs = (report: (o: any) => void): DishDeps["generate"] => (_c, _a, o) => { report(o); return new Promise(() => {}); };
 
 test("deadline: a full pass reported before the generator hangs past budget + grace is served, generated", async () => {
@@ -465,4 +465,141 @@ test("deadline: nothing reported before the hang → relaxed, then library, then
   assert.equal(dishOf(b).name, "Library Stew");
   const c = await suggest({ budgetMs: 40, generate: hangs(() => {}), library: async () => [] });
   assert.deepEqual([c.ok, c.message], [false, COULDNT_FIT_NOTE]);
+});
+
+// ─── dishes from the kitchen first, the closest dish with its needs last ────
+
+const needing = (recipe: FridgeRecipe, needs: string[], level: "pass" | "relaxed" = "pass") => ({ recipe, verdict: verdict(level), fromHome: null, needs, homeMisses: needs.length });
+/** A generator that reports each dish to the judge's listener, then returns its full passes, like the live one. */
+const generates = (...js: ReturnType<typeof needing>[]): DishDeps["generate"] => async (_c, _a, o) => {
+  for (const j of js) o?.judged?.(j);
+  return js.filter((j) => j.verdict.level === "pass").map((j) => j.recipe);
+};
+const stores = (...js: ReturnType<typeof needing>[]): DishDeps["library"] => async (_c, _a, _s, judged) => {
+  for (const j of js) judged?.(j);
+  return js.map((j) => j.recipe);
+};
+
+test("a clean generated dish is served before a dish with needs that arrived first", async () => {
+  const pass = await suggest({ generate: generates(needing(dish("Broccoli Stew"), ["broccoli"]), needing(dish("Home Stew"), [])) });
+  assert.equal(dishOf(pass).name, "Home Stew");
+  // A clean dish of a relaxed size comes before a full pass with needs, and among the relaxed ones the clean one is served.
+  const big = await suggest({ generate: generates(needing(dish("Broccoli Stew"), ["broccoli"]), needing(dish("Big Kale Stew"), ["kale"], "relaxed"), needing(dish("Big Home Stew"), [], "relaxed")) });
+  assert.equal(dishOf(big).name, "Big Home Stew");
+  assert.ok(!("note" in big.data.dish));
+});
+
+test("a clean library recipe is served before a generated dish with needs", async () => {
+  const res = await suggest({ generate: generates(needing(dish("Broccoli Stew"), ["broccoli"])), library: stores(needing(dish("Kale Stew"), ["kale"]), needing(dish("Library Stew"), [])) });
+  assert.deepEqual([dishOf(res).name, res.data.dish.source, res.data.dish.note], ["Library Stew", "library", LIBRARY_NOTE]);
+});
+
+test("serves the dish with fewest needs when nothing is clean", async () => {
+  const res = await suggest({
+    generate: generates(needing(dish("Three Short"), ["kale", "leeks", "farro"]), needing(dish("One Short"), ["Broccoli"])),
+    library: stores(needing(dish("Two Short"), ["kale", "leeks"])),
+  });
+  assert.equal(dishOf(res).name, "One Short");
+  assert.equal(dishOf(res).needs.text, "Needs 1 thing: broccoli.");
+  assert.deepEqual(dishOf(res).needs.foods, ["Broccoli"]);
+  assert.equal(res.data.dish.note, kitchenShortNote(["Broccoli"]));
+});
+
+test("nothing clean: a tie goes to the full pass, then the relaxed dish, then the library", async () => {
+  const p = needing(dish("Pass"), ["kale"]);
+  const r = needing(dish("Relaxed"), ["leeks"], "relaxed");
+  const l = needing(dish("Library"), ["farro"]);
+  assert.equal(dishOf(await suggest({ generate: generates(r, p), library: stores(l) })).name, "Pass");
+  assert.equal(dishOf(await suggest({ generate: generates(r), library: stores(l) })).name, "Relaxed");
+  // A library dish served last is still told apart as one, with both notes.
+  const lib = await suggest({ generate: generates(needing(dish("Two Short"), ["kale", "leeks"])), library: stores(l) });
+  assert.deepEqual([dishOf(lib).name, lib.data.dish.source, lib.data.dish.note], ["Library", "library", `${LIBRARY_NOTE} ${kitchenShortNote(["farro"])}`]);
+});
+
+test("nothing clean: the closest dish still has to fit the card, and survives a generator that hangs", async () => {
+  const slow = needing(dish("Slow Stew", { prepMinutes: 30, cookMinutes: 90 }), ["kale"]);
+  const res = await suggest({ generate: generates(slow, needing(dish("Two Short"), ["kale", "leeks"])) }, { maxMinutes: 45 });
+  assert.equal(dishOf(res).name, "Two Short");
+  const late = await suggest({ budgetMs: 40, generate: hangs((o) => o?.judged?.(needing(dish("In Hand"), ["kale"]))) });
+  assert.equal(dishOf(late).name, "In Hand");
+});
+
+test("dish part has no needs key when the served dish is clean", async () => {
+  const res = await suggest({ generate: generates(needing(dish("Home Stew"), [])) });
+  assert.ok(!("needs" in dishOf(res)));
+  assert.ok(!("note" in res.data.dish));
+});
+
+test("a protein their rules allow is named under needs, but the dish is still a clean one", async () => {
+  const tofu = { ...needing(dish("Tofu Stew"), ["tofu"]), homeMisses: 0 };
+  const res = await suggest({ generate: generates(tofu), library: stores(needing(dish("Library Stew"), [])) });
+  assert.equal(dishOf(res).name, "Tofu Stew");
+  assert.equal(dishOf(res).needs.text, "Needs 1 thing: tofu.");
+  assert.ok(!("note" in res.data.dish), "their kitchen is not short of a dish");
+});
+
+test("a request is served even with needs", async () => {
+  const res = await suggest({ generate: generates(needing(dish("Salmon Bowl"), ["salmon", "rice"])), library: stores(needing(dish("Library Stew"), [])) }, { wants: "salmon bowl" });
+  assert.equal(dishOf(res).name, "Salmon Bowl");
+  assert.equal(dishOf(res).needs.text, "Needs 2 things: salmon, rice.");
+  assert.equal(res.data.dish.note, requestNeedsNote(["salmon", "rice"]), "never called the closest one");
+  assert.equal(res.data.request, requestAnsweredNote("salmon bowl"));
+});
+
+test("accept refuses a dish with needs", async () => {
+  const answers = async (input: object) => {
+    const got: boolean[] = [];
+    const short = needing(dish("Salmon Bowl"), ["salmon"]);
+    const clean = needing(dish("Salmon Bowl Two"), []);
+    await suggest({
+      generate: async (_c, _a, o) => {
+        for (const j of [short, clean]) { o?.judged?.(j); got.push(o!.accept!(j.recipe)); }
+        return [];
+      },
+    }, input);
+    return got;
+  };
+  assert.deepEqual(await answers({}), [false, true]);
+  assert.deepEqual(await answers({ wants: "salmon bowl" }), [true, true]);
+});
+
+test("dish_plan_today: each dish is picked from the kitchen first, and only the one with needs says so", async () => {
+  const generate: DishDeps["generate"] = async (c, ask, o) =>
+    generates(needing(dish(`${ask.mealType} short`), ["kale"]), ...(ask.mealType === "dinner" ? [] : [needing(dish(`${ask.mealType} clean`), [])]))(c, ask, o);
+  const res: any = await makeDishHandlers(deps({ generate })).planToday(CTX, {});
+  assert.deepEqual(res.data.dishes.map((d: any) => [d.name, d.note]), [["breakfast clean", undefined], ["lunch clean", undefined], ["dinner short", kitchenShortNote(["kale"])]]);
+  assert.deepEqual(res.parts.map((p: any) => p.needs?.text), [undefined, undefined, "Needs 1 thing: kale."]);
+});
+
+test("the notes name what a dish needs, six foods at most, and the shown note lets them ask", async () => {
+  assert.equal(
+    kitchenShortNote(["Lentils", "Spinach"]),
+    "This dish needs foods they did not mark at home: lentils, spinach. Say in one short sentence that their kitchen cannot make a full dish right now, that this is the closest one, and name what it needs. Then offer, in one sentence, to add foods to their at-home list if they tell you what else they have.",
+  );
+  assert.equal(
+    requestNeedsNote(["A", "b", "c", "d", "e", "f", "g", "h"]),
+    "This is the dish they asked for. It needs foods they did not mark at home: a, b, c, d, e, f and 2 more. Say so in one short sentence, naming them.",
+  );
+  const res = await suggest({ generate: generates(needing(dish("Home Stew"), [])) });
+  assert.match(res.data.shown, /No recipe, no closing offer unless a note in this result asks for one\.$/);
+});
+
+test("a dish served for a request it does not answer says what it needs, never that it is the one they asked for", async () => {
+  assert.equal(dishNeedsNote(["Kale", "leeks"]), "This dish needs foods they did not mark at home: kale, leeks. Say so in one short sentence, naming them.");
+  const other = await suggest({ generate: generates(needing(dish("Kale Stew"), ["kale"])) }, { wants: "salmon bowl" });
+  assert.deepEqual([dishOf(other).name, other.data.dish.answersRequest, other.data.dish.note], ["Kale Stew", false, dishNeedsNote(["kale"])]);
+  const asked = await suggest({ generate: generates(needing(dish("Kale Stew"), ["kale"])) }, { wants: "kale stew" });
+  assert.deepEqual([asked.data.dish.answersRequest, asked.data.dish.note], [true, requestNeedsNote(["kale"])]);
+});
+
+test("with the kitchen skill off, the note does not offer to add foods at home", async () => {
+  const off = { ...CTX, disabledSkills: ["kitchen"] };
+  const h = makeDishHandlers(deps({ generate: generates(needing(dish("Kale Stew"), ["kale"])) }));
+  const short = "This dish needs foods they did not mark at home: kale. Say in one short sentence that their kitchen cannot make a full dish right now, that this is the closest one, and name what it needs.";
+  const one: any = await h.suggest(off, { mealType: "dinner" });
+  assert.equal(one.data.dish.note, short);
+  const day: any = await h.planToday(off, {});
+  assert.ok(day.data.dishes.length > 0 && day.data.dishes.every((d: any) => d.note === short));
+  const on: any = await h.suggest(CTX, { mealType: "dinner" });
+  assert.equal(on.data.dish.note, kitchenShortNote(["kale"]));
 });

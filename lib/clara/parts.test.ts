@@ -218,6 +218,11 @@ test("service: a part-only reply is never saved blank", async () => {
   assert.ok(saved2.at(-1)!.content.includes("Lentil curry"));
 });
 
+test("partAsText: needs never reaches the text an old client reads", () => {
+  const withNeeds: ClaraPart = { ...(DISH as Extract<ClaraPart, { kind: "dish" }>), needs: { text: "Needs 1 thing: broccoli.", foods: ["broccoli"] } };
+  assert.equal(partAsText(withNeeds), partAsText(DISH));
+});
+
 test("partAsText: fromHome never reaches the text an old client reads", () => {
   const withHome: ClaraPart = { ...(DISH as Extract<ClaraPart, { kind: "dish" }>), fromHome: { text: "From your kitchen: Salmon fillets.", foods: ["Salmon fillets"] } };
   assert.equal(partAsText(withHome), partAsText(DISH));
